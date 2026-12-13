@@ -1,0 +1,2540 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auditoría de Asistencia y Turnos — HRDC</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- PDF.js -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- SheetJS (xlsx) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <!-- html2canvas for JPG image export -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <!-- Google Identity Services -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body { font-family: 'Inter', sans-serif; background-color: #f1f5f9; color: #0f172a; }
+    .tab-active { border-bottom: 3px solid #0284c7; color: #0284c7; font-weight: 600; }
+    .badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 9999px; font-size: 0.72rem; font-weight: 600; }
+    .scroll-thin::-webkit-scrollbar { height: 6px; width: 6px; }
+    .scroll-thin::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: white; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- TOP NAVBAR -->
+  <header class="bg-slate-900 text-white shadow-md no-print">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="bg-sky-500 text-white font-bold rounded-lg w-10 h-10 flex items-center justify-center text-lg shadow">
+          HR
+        </div>
+        <div>
+          <h1 class="text-base md:text-lg font-bold leading-tight">Sistema de Auditoría de Asistencia y Guardias</h1>
+          <p class="text-xs text-slate-300">Hospital Regional Docente de Cajamarca — Control Horario &amp; Biométrico ZINCRON</p>
+        </div>
+      </div>
+
+      <!-- GOOGLE DRIVE & LOCAL BACKUP CONTROLS -->
+      <div class="flex flex-wrap items-center gap-2">
+        <div id="driveStatusBadge" class="text-xs bg-slate-800 border border-slate-700 px-3 py-1.5 rounded-lg flex items-center gap-2">
+          <span id="driveDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span id="driveStatusText">Local (Autoguardado activo)</span>
+        </div>
+        <button onclick="openDriveConfigModal()" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs px-3 py-1.5 rounded-lg font-medium transition flex items-center gap-1.5">
+          <svg class="w-4 h-4 text-sky-400" fill="currentColor" viewBox="0 0 24 24"><path d="M7.71 3.5L1.15 15l3.43 6 6.55-11.5L7.71 3.5zm1.42 0l6.56 11.5h6.86L16 3.5H9.13zm6.28 12.5L12 22h10.29l3.42-6H15.41z"/></svg>
+          Google Drive
+        </button>
+        <button onclick="exportBackupJSON()" title="Descargar respaldo local .json" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs px-2.5 py-1.5 rounded-lg font-medium transition">
+          ⬇ .JSON
+        </button>
+        <label title="Restaurar respaldo local .json" class="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs px-2.5 py-1.5 rounded-lg font-medium transition cursor-pointer">
+          ⬆ .JSON
+          <input type="file" accept=".json" class="hidden" onchange="importBackupJSON(event)" />
+        </label>
+      </div>
+    </div>
+
+    <!-- STEP NAVIGATION TABS -->
+    <div class="bg-white text-slate-600 border-b border-slate-200">
+      <div class="max-w-7xl mx-auto px-4 flex overflow-x-auto scroll-thin text-sm">
+        <button id="tab-btn-1" onclick="switchTab(1)" class="tab-active px-4 py-3 whitespace-nowrap flex items-center gap-2">
+          <span class="bg-sky-100 text-sky-700 text-xs font-bold px-2 py-0.5 rounded-full">1</span>
+          Base Global: Cambios y Reprogramaciones
+          <span id="badge-cambios-count" class="text-xs bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">0</span>
+        </button>
+        <button id="tab-btn-2" onclick="switchTab(2)" class="px-4 py-3 whitespace-nowrap flex items-center gap-2 hover:text-slate-900">
+          <span class="bg-sky-100 text-sky-700 text-xs font-bold px-2 py-0.5 rounded-full">2</span>
+          Horario Base (PDF) y Turnos
+          <span id="badge-horario-count" class="text-xs bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">0</span>
+        </button>
+        <button id="tab-btn-3" onclick="switchTab(3)" class="px-4 py-3 whitespace-nowrap flex items-center gap-2 hover:text-slate-900">
+          <span class="bg-sky-100 text-sky-700 text-xs font-bold px-2 py-0.5 rounded-full">3</span>
+          Licencias y Vacaciones (Pre-Revisión)
+          <span id="badge-licencias-count" class="text-xs bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">0</span>
+        </button>
+        <button id="tab-btn-4" onclick="switchTab(4)" class="px-4 py-3 whitespace-nowrap flex items-center gap-2 hover:text-slate-900">
+          <span class="bg-sky-100 text-sky-700 text-xs font-bold px-2 py-0.5 rounded-full">4</span>
+          Marcaciones Biométricas (PDFs)
+          <span id="badge-marcaciones-count" class="text-xs bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">0</span>
+        </button>
+        <button id="tab-btn-5" onclick="switchTab(5)" class="px-4 py-3 whitespace-nowrap flex items-center gap-2 hover:text-slate-900">
+          <span class="bg-emerald-100 text-emerald-700 text-xs font-bold px-2 py-0.5 rounded-full">5</span>
+          Resultados y Auditoría
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN CONTENT CONTAINER -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-6">
+
+    <!-- ==================== TAB 1: BASE GLOBAL CAMBIOS Y REPROGRAMACIONES ==================== -->
+    <section id="tab-1" class="space-y-6">
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+        <div class="flex flex-wrap items-start justify-between gap-4 mb-4">
+          <div>
+            <h2 class="text-lg font-bold text-slate-800">Base Global de Cambios de Turno, Reprogramaciones y Directorio</h2>
+            <p class="text-sm text-slate-500">Carga una sola vez tu archivo Excel mensual (ej. <code class="bg-slate-100 px-1 rounded">CAMBIOS-REPROGRAMACIONES.xlsx</code>). Se aplicará automáticamente a cada horario de servicio que revises.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <label class="bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold px-4 py-2 rounded-lg cursor-pointer shadow-sm transition flex items-center gap-2">
+              <span>📂 Cargar Excel de Cambios/Reprogramaciones</span>
+              <input type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleExcelUpload(event)" />
+            </label>
+            <button onclick="clearGlobalChanges()" class="text-xs text-rose-600 hover:bg-rose-50 border border-rose-200 px-3 py-2 rounded-lg font-medium">
+              Limpiar Base
+            </button>
+          </div>
+        </div>
+
+        <!-- KPI Summary of Loaded Excel -->
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 mb-5">
+          <div class="bg-slate-50 border border-slate-200 rounded-lg p-3">
+            <div class="text-xs text-slate-500 font-medium">Directorio Personal (DB)</div>
+            <div id="kpi-db-count" class="text-xl font-bold text-slate-800 mt-0.5">0</div>
+          </div>
+          <div class="bg-sky-50 border border-sky-200 rounded-lg p-3">
+            <div class="text-xs text-sky-700 font-medium">Cambios de Turno (Permutas)</div>
+            <div id="kpi-cambios-count" class="text-xl font-bold text-sky-800 mt-0.5">0</div>
+          </div>
+          <div class="bg-indigo-50 border border-indigo-200 rounded-lg p-3">
+            <div class="text-xs text-indigo-700 font-medium">Reprogramaciones</div>
+            <div id="kpi-reprog-count" class="text-xl font-bold text-indigo-800 mt-0.5">0</div>
+          </div>
+          <div class="bg-amber-50 border border-amber-200 rounded-lg p-3">
+            <div class="text-xs text-amber-700 font-medium">Observados / Improcedentes</div>
+            <div id="kpi-improcedente-count" class="text-xl font-bold text-amber-800 mt-0.5">0</div>
+          </div>
+        </div>
+
+        <!-- Manual Quick Add Form -->
+        <details class="bg-slate-50 border border-slate-200 rounded-lg p-3 mb-4">
+          <summary class="text-sm font-semibold text-slate-700 cursor-pointer select-none">+ Agregar Cambio de Turno o Reprogramación Manualmente</summary>
+          <div class="grid grid-cols-1 md:grid-cols-6 gap-3 mt-3 pt-3 border-t border-slate-200 text-xs">
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Tipo</label>
+              <select id="man-inc-tipo" class="w-full border border-slate-300 rounded px-2 py-1.5 bg-white" onchange="toggleManualCambioFields()">
+                <option value="REPROGRAMACION">Reprogramación</option>
+                <option value="CAMBIO">Cambio de Turno</option>
+              </select>
+            </div>
+            <div class="md:col-span-2">
+              <label class="block font-semibold text-slate-600 mb-1">Solicitante (Apellidos y Nombres)</label>
+              <input id="man-inc-trab1" type="text" placeholder="Ej. GONZALES HUAMAN ELADIO" class="w-full border border-slate-300 rounded px-2 py-1.5 uppercase" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Fecha Orig. + Turno</label>
+              <input id="man-inc-fecha1" type="text" placeholder="05/12/2026- GDO" class="w-full border border-slate-300 rounded px-2 py-1.5" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">Fecha Nueva / Dev. + Turno</label>
+              <input id="man-inc-fecha2" type="text" placeholder="12/12/2026- GDO" class="w-full border border-slate-300 rounded px-2 py-1.5" />
+            </div>
+            <div>
+              <label class="block font-semibold text-slate-600 mb-1">N° Expediente</label>
+              <input id="man-inc-exp" type="text" placeholder="42500" class="w-full border border-slate-300 rounded px-2 py-1.5" />
+            </div>
+            <div id="man-inc-trab2-wrap" class="md:col-span-4 hidden">
+              <label class="block font-semibold text-slate-600 mb-1">Trabajador Reemplazo / Permuta (Apellidos y Nombres)</label>
+              <input id="man-inc-trab2" type="text" placeholder="Ej. RABANAL ALVA GASPAR EMILIO" class="w-full border border-slate-300 rounded px-2 py-1.5 uppercase" />
+            </div>
+            <div class="md:col-span-2 flex items-end">
+              <button onclick="addManualIncident()" class="w-full bg-slate-800 hover:bg-slate-900 text-white font-semibold py-1.5 px-3 rounded">
+                Guardar Registro
+              </button>
+            </div>
+          </div>
+        </details>
+
+        <!-- Search & Filter Table -->
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <input id="search-incidencias" type="text" oninput="renderIncidenciasTable()" placeholder="Buscar por trabajador, servicio o N° expediente..." class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm w-full sm:w-80" />
+          <select id="filter-inc-tipo" onchange="renderIncidenciasTable()" class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white">
+            <option value="ALL">Todos los registros</option>
+            <option value="CAMBIO">Solo Cambios de Turno</option>
+            <option value="REPROGRAMACION">Solo Reprogramaciones</option>
+            <option value="IMPROCEDENTE">Solo Improcedentes / Observados</option>
+          </select>
+        </div>
+
+        <div class="overflow-x-auto border border-slate-200 rounded-lg max-h-96 scroll-thin">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-slate-100 text-slate-700 font-semibold sticky top-0">
+              <tr>
+                <th class="px-3 py-2">Tipo</th>
+                <th class="px-3 py-2">Exp.</th>
+                <th class="px-3 py-2">Solicitante</th>
+                <th class="px-3 py-2">Fecha Orig. / Turno</th>
+                <th class="px-3 py-2">Trabajador 2 (Permuta)</th>
+                <th class="px-3 py-2">Fecha Nueva / Dev.</th>
+                <th class="px-3 py-2">Estado / Observación</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-incidencias" class="divide-y divide-slate-200 bg-white">
+              <tr><td colspan="7" class="px-4 py-8 text-center text-slate-400">Aún no se ha cargado el Excel de cambios y reprogramaciones.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: HORARIO BASE (PDF) Y TURNOS ==================== -->
+    <section id="tab-2" class="space-y-6 hidden">
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+        <div class="flex flex-wrap items-start justify-between gap-4 mb-4">
+          <div>
+            <h2 class="text-lg font-bold text-slate-800">Carga de Horario Programado (PDF del Servicio)</h2>
+            <p class="text-sm text-slate-500">Sube el PDF oficial del horario mensual. El sistema extraerá el personal, los días (1–31), la leyenda de horas y reconocerá <code class="bg-slate-100 px-1 rounded">L</code> estrictamente como Día Libre.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <label class="bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold px-4 py-2 rounded-lg cursor-pointer shadow-sm transition flex items-center gap-2">
+              <span>📄 Subir PDF de Horario</span>
+              <input type="file" accept=".pdf" class="hidden" onchange="handleSchedulePDFUpload(event)" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Schedule Metadata Bar -->
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-slate-50 border border-slate-200 rounded-lg p-3 mb-5 text-xs">
+          <div>
+            <label class="block text-slate-500 font-semibold mb-1">Servicio / Oficina Detectada</label>
+            <input id="sched-service" type="text" class="w-full border border-slate-300 rounded px-2 py-1.5 bg-white font-semibold" placeholder="Ej. SERVICIOS AUXILIARES" onchange="updateScheduleMeta()" />
+          </div>
+          <div>
+            <label class="block text-slate-500 font-semibold mb-1">Mes (1 - 12)</label>
+            <select id="sched-month" class="w-full border border-slate-300 rounded px-2 py-1.5 bg-white font-semibold" onchange="updateScheduleMeta()">
+              <option value="1">01 - Enero</option><option value="2">02 - Febrero</option><option value="3">03 - Marzo</option>
+              <option value="4">04 - Abril</option><option value="5">05 - Mayo</option><option value="6">06 - Junio</option>
+              <option value="7">07 - Julio</option><option value="8">08 - Agosto</option><option value="9">09 - Septiembre</option>
+              <option value="10">10 - Octubre</option><option value="11">11 - Noviembre</option><option value="12" selected>12 - Diciembre</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-slate-500 font-semibold mb-1">Año</label>
+            <input id="sched-year" type="number" value="2026" class="w-full border border-slate-300 rounded px-2 py-1.5 bg-white font-semibold" onchange="updateScheduleMeta()" />
+          </div>
+          <div>
+            <label class="block text-slate-500 font-semibold mb-1">Personal Extraído</label>
+            <div id="sched-worker-total" class="text-base font-bold text-sky-700 pt-1">0 trabajadores</div>
+          </div>
+        </div>
+
+        <!-- Shift Dictionary Configuration -->
+        <div class="mb-6">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class="text-sm font-bold text-slate-700">Diccionario de Horarios por Área / Turno:</h3>
+              <select id="dict-area-select" onchange="changeActiveDictArea(this.value)" class="border border-sky-300 bg-sky-50 text-sky-900 font-bold text-xs rounded-lg px-2.5 py-1">
+                <option value="GENERAL">GENERAL</option>
+              </select>
+              <button type="button" onclick="promptAddCustomArea()" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-2 py-1 rounded font-semibold">+ Área</button>
+            </div>
+            <span class="text-xs text-slate-500">Si el horario tiene sub-áreas (ej. Lavandería vs. Infraestructura), cada área aplica su propia hora.</span>
+          </div>
+          <div class="overflow-x-auto border border-slate-200 rounded-lg">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-slate-100 text-slate-700 font-semibold">
+                <tr>
+                  <th class="px-3 py-2">Sigla</th>
+                  <th class="px-3 py-2">Descripción</th>
+                  <th class="px-3 py-2">Hora Entrada (24h)</th>
+                  <th class="px-3 py-2">Hora Salida (24h)</th>
+                  <th class="px-3 py-2">Cruza Medianoche</th>
+                  <th class="px-3 py-2">Evaluar Asistencia</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-shift-dict" class="divide-y divide-slate-200 bg-white"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Extracted Schedule Matrix Preview -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-sm font-bold text-slate-700">Vista Previa de Matriz Extraída (Editable haciendo clic en cualquier celda)</h3>
+            <span class="text-xs text-slate-500"><code class="bg-slate-100 px-1 rounded">L</code> = Día Libre (ignorado) | <code class="bg-amber-100 text-amber-800 px-1 rounded">VAC</code> = Vacaciones | <code class="bg-sky-100 text-sky-800 px-1 rounded">ON</code> = Onomástico</span>
+          </div>
+          <div class="overflow-x-auto border border-slate-200 rounded-lg max-h-[450px] scroll-thin">
+            <table class="w-full text-[11px] text-center border-collapse">
+              <thead id="thead-schedule-matrix" class="bg-slate-800 text-white sticky top-0 z-10"></thead>
+              <tbody id="tbody-schedule-matrix" class="divide-y divide-slate-200 bg-white">
+                <tr><td class="px-4 py-8 text-slate-400">Sube el PDF de horario para visualizar la matriz de turnos.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: LICENCIAS Y VACACIONES (PRE-REVISION) ==================== -->
+    <section id="tab-3" class="space-y-6 hidden">
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+        <div class="flex flex-wrap items-start justify-between gap-4 mb-4">
+          <div>
+            <h2 class="text-lg font-bold text-slate-800">Base de Datos e Ingreso Manual de Licencias y Vacaciones</h2>
+            <p class="text-sm text-slate-500">Carga tu archivo Excel/CSV de licencias y vacaciones o agrégalas manualmente conforme lleguen nuevos expedientes/CITT. Todo se conserva y acumula en la base.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold px-3.5 py-2 rounded-lg cursor-pointer shadow-sm transition flex items-center gap-1.5">
+              <span>📂 Cargar Base Excel/CSV de Licencias</span>
+              <input type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleLicensesExcelUpload(event)" />
+            </label>
+            <button type="button" onclick="downloadLicenseTemplate()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-xs font-semibold px-3 py-2 rounded-lg transition" title="Descargar plantilla Excel con las columnas reconocidas">
+              ⬇ Plantilla .XLSX
+            </button>
+            <button type="button" onclick="clearAllLicenses()" class="text-xs text-rose-600 hover:bg-rose-50 border border-rose-200 px-3 py-2 rounded-lg font-medium">
+              Limpiar Todo
+            </button>
+          </div>
+        </div>
+
+        <!-- Form to add License/Vacation with multiple date ranges (Manual Entry) -->
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 mb-6">
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-xs font-bold uppercase tracking-wider text-sky-700">+ Ingreso Manual Rápido (Nueva Licencia / Vacaciones)</span>
+            <span class="text-[11px] text-slate-500">Puedes seleccionar del horario cargado o escribir cualquier trabajador de la base</span>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-3">
+            <div class="md:col-span-2">
+              <label class="block text-xs font-bold text-slate-700 mb-1">Trabajador (Horario cargado o escriba Apellidos y Nombres)</label>
+              <div class="flex gap-2">
+                <select id="lic-worker-select" onchange="syncLicWorkerInput(this.value)" class="w-1/2 border border-slate-300 rounded-lg px-2.5 py-2 text-xs bg-white">
+                  <option value="">-- Seleccionar del horario --</option>
+                </select>
+                <input id="lic-worker-manual-name" type="text" placeholder="O escribe Apellidos y Nombres..." class="w-1/2 border border-slate-300 rounded-lg px-2.5 py-2 text-xs bg-white uppercase" />
+              </div>
+            </div>
+            <div class="flex items-end">
+              <label class="flex items-center gap-2.5 bg-white border border-slate-300 rounded-lg px-4 py-2 w-full cursor-pointer select-none shadow-sm">
+                <input id="lic-active-checkbox" type="checkbox" checked class="w-5 h-5 text-sky-600 rounded focus:ring-sky-500" />
+                <span class="text-xs font-bold text-slate-800">☑️ Tiene Licencia / Vacaciones</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="space-y-2" id="lic-intervals-container">
+            <!-- Dynamic intervals injected here -->
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 mt-4 pt-3 border-t border-slate-200">
+            <button type="button" onclick="addLicenseIntervalRow()" class="text-xs font-semibold text-sky-700 bg-sky-100 hover:bg-sky-200 px-3 py-2 rounded-lg transition">
+              + Agregar otro intervalo de fechas
+            </button>
+            <button type="button" onclick="saveWorkerLicenses()" class="bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold px-5 py-2 rounded-lg shadow-sm transition">
+              Agregar a la Base de Licencias
+            </button>
+          </div>
+        </div>
+
+        <!-- Registered Licenses List -->
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <h3 class="text-sm font-bold text-slate-700">Base Activa de Licencias y Vacaciones (<span id="lic-total-label">0</span> registros)</h3>
+          <input id="search-licencias" type="text" oninput="renderLicensesTable()" placeholder="Buscar trabajador, DNI, tipo o CITT/Exp..." class="border border-slate-300 rounded-lg px-3 py-1.5 text-xs w-full sm:w-72" />
+        </div>
+        <div class="overflow-x-auto border border-slate-200 rounded-lg max-h-96 scroll-thin">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-slate-100 text-slate-700 font-semibold sticky top-0">
+              <tr>
+                <th class="px-3 py-2">DNI</th>
+                <th class="px-3 py-2">Trabajador</th>
+                <th class="px-3 py-2">Tipo de Ausencia Justificada</th>
+                <th class="px-3 py-2">Desde</th>
+                <th class="px-3 py-2">Hasta</th>
+                <th class="px-3 py-2">Sustento / CITT / Exp.</th>
+                <th class="px-3 py-2">Origen</th>
+                <th class="px-3 py-2 text-right">Acción</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-licencias" class="divide-y divide-slate-200 bg-white">
+              <tr><td colspan="8" class="px-4 py-6 text-center text-slate-400">No hay licencias ni vacaciones registradas aún. Carga un Excel o agrégalas manualmente.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: MARCACIONES BIOMETRICAS (PDFs INDIVIDUALES) ==================== -->
+    <section id="tab-4" class="space-y-6 hidden">
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+        <div class="flex flex-wrap items-start justify-between gap-4 mb-4">
+          <div>
+            <h2 class="text-lg font-bold text-slate-800">Carga de Reportes Individuales de Marcaciones (ZINCRON PDF)</h2>
+            <p class="text-sm text-slate-500">Selecciona o arrastra todos los PDFs individuales de marcaciones de los trabajadores del servicio. El sistema extraerá su DNI, nombre y marcaciones diarias (incluyendo salidas de guardia nocturna al día siguiente).</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold px-4 py-2 rounded-lg cursor-pointer shadow-sm transition flex items-center gap-2">
+              <span>📥 Subir PDFs de Marcaciones (Selección Múltiple)</span>
+              <input type="file" accept=".pdf" multiple class="hidden" onchange="handleBiometricPDFsUpload(event)" />
+            </label>
+            <button onclick="clearBiometricReports()" class="text-xs text-rose-600 hover:bg-rose-50 border border-rose-200 px-3 py-2 rounded-lg font-medium">
+              Limpiar Marcaciones
+            </button>
+          </div>
+        </div>
+
+        <!-- Matching Mode Option -->
+        <div class="bg-amber-50 border border-amber-200 rounded-lg p-3 mb-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div class="flex items-center gap-2 text-amber-900">
+            <input id="match-by-day-only" type="checkbox" class="w-4 h-4 text-amber-600 rounded" />
+            <label for="match-by-day-only" class="font-medium cursor-pointer">
+              <strong>Modo prueba / cruce por número de día (1–31):</strong> Actívalo si estás probando un reporte biométrico de un mes distinto (ej. Noviembre) contra un horario de otro mes (ej. Diciembre). Desactívalo en producción para exigir fecha exacta (<code class="bg-amber-100 px-1 rounded">DD/MM/AAAA</code>).
+            </label>
+          </div>
+        </div>
+
+        <!-- Uploaded Biometric Reports Status Table -->
+        <div class="overflow-x-auto border border-slate-200 rounded-lg mb-5">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-slate-100 text-slate-700 font-semibold">
+              <tr>
+                <th class="px-3 py-2">Archivo PDF</th>
+                <th class="px-3 py-2">DNI Detectado</th>
+                <th class="px-3 py-2">Nombre en Biométrico</th>
+                <th class="px-3 py-2">Periodo</th>
+                <th class="px-3 py-2">Emparejado con Horario</th>
+                <th class="px-3 py-2">Días con Marcación</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-biometric-files" class="divide-y divide-slate-200 bg-white">
+              <tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">Aún no se han cargado reportes individuales de marcaciones.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- RUN AUDIT BUTTON -->
+        <div class="flex justify-end">
+          <button onclick="runFullAudit()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm px-6 py-3 rounded-xl shadow-md transition flex items-center gap-2">
+            <span>⚡ Ejecutar Revisión y Generar Reporte de Auditoría</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: RESULTADOS Y AUDITORIA ==================== -->
+    <section id="tab-5" class="space-y-6 hidden">
+      <!-- Top Action & Summary Cards -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
+        <div class="flex flex-wrap items-center justify-between gap-4 mb-4">
+          <div>
+            <h2 id="audit-report-title" class="text-lg font-bold text-slate-800">Resultado Consolidado de Auditoría</h2>
+            <p id="audit-report-subtitle" class="text-xs text-slate-500">Tolerancia: 0–5 min puntual | 6–30 min tardanza acumulada desde min 0 | ≥31 min falta por tardanza | 3 omisiones = 1 falta por omisión.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 no-print">
+            <button onclick="exportAuditToExcel()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-lg shadow-sm transition flex items-center gap-1.5">
+              📊 Exportar Reporte Completo (.XLSX)
+            </button>
+            <button onclick="saveStateToDrive()" class="bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold px-4 py-2.5 rounded-lg shadow-sm transition flex items-center gap-1.5">
+              ☁️ Respaldar en Google Drive
+            </button>
+            <button onclick="window.print()" class="bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold px-3 py-2.5 rounded-lg shadow-sm transition">
+              🖨️ Imprimir
+            </button>
+          </div>
+        </div>
+
+        <!-- Global KPIs -->
+        <div class="grid grid-cols-2 sm:grid-cols-6 gap-3 mb-5">
+          <div class="bg-slate-50 border border-slate-200 rounded-lg p-3">
+            <div class="text-[11px] text-slate-500 font-semibold">Turnos Eval.</div>
+            <div id="res-kpi-turnos" class="text-xl font-bold text-slate-800">0</div>
+          </div>
+          <div class="bg-emerald-50 border border-emerald-200 rounded-lg p-3">
+            <div class="text-[11px] text-emerald-700 font-semibold">Asist. Puntuales</div>
+            <div id="res-kpi-puntual" class="text-xl font-bold text-emerald-700">0</div>
+          </div>
+          <div class="bg-amber-50 border border-amber-200 rounded-lg p-3">
+            <div class="text-[11px] text-amber-700 font-semibold">Min. Tardanza Total</div>
+            <div id="res-kpi-tardanza" class="text-xl font-bold text-amber-700">0</div>
+          </div>
+          <div class="bg-orange-50 border border-orange-200 rounded-lg p-3">
+            <div class="text-[11px] text-orange-700 font-semibold">Omisiones (Faltas)</div>
+            <div id="res-kpi-omisiones" class="text-xl font-bold text-orange-700">0 (0)</div>
+          </div>
+          <div class="bg-rose-50 border border-rose-200 rounded-lg p-3">
+            <div class="text-[11px] text-rose-700 font-semibold">Faltas Totales</div>
+            <div id="res-kpi-faltas" class="text-xl font-bold text-rose-700">0</div>
+          </div>
+          <div class="bg-red-100 border border-red-300 rounded-lg p-3">
+            <div class="text-[11px] text-red-800 font-bold">Alertas Críticas</div>
+            <div id="res-kpi-alertas" class="text-xl font-extrabold text-red-700">0</div>
+          </div>
+        </div>
+
+        <!-- Critical Alerts Banner Box -->
+        <div id="critical-alerts-box" class="hidden mb-5 bg-red-50 border-l-4 border-red-600 rounded-r-lg p-4">
+          <h3 class="text-sm font-bold text-red-800 mb-2">🚨 Alertas Críticas Detectadas (Asistencia en Licencia/Vacaciones o Incumplimiento de Reprogramación)</h3>
+          <ul id="critical-alerts-list" class="text-xs text-red-900 space-y-1 list-disc pl-5"></ul>
+        </div>
+
+        <!-- Consolidated Worker Table -->
+        <div class="overflow-x-auto border border-slate-200 rounded-lg">
+          <table class="w-full text-xs text-left">
+            <thead class="bg-slate-800 text-white font-semibold">
+              <tr>
+                <th class="px-3 py-2.5">DNI</th>
+                <th class="px-3 py-2.5">Apellidos y Nombres</th>
+                <th class="px-3 py-2.5 text-center">Prog.</th>
+                <th class="px-3 py-2.5 text-center">Puntual</th>
+                <th class="px-3 py-2.5 text-center">Tardanzas (Min)</th>
+                <th class="px-3 py-2.5 text-center">Falta x Tard. (≥31m)</th>
+                <th class="px-3 py-2.5 text-center">Omisiones</th>
+                <th class="px-3 py-2.5 text-center">Falta x Omis. (c/3)</th>
+                <th class="px-3 py-2.5 text-center">Falta Injust.</th>
+                <th class="px-3 py-2.5 text-center">Lic / Vac</th>
+                <th class="px-3 py-2.5 text-center">Total Faltas</th>
+                <th class="px-3 py-2.5 text-center">Alertas</th>
+                <th class="px-3 py-2.5 text-right no-print">Detalle</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-consolidated-results" class="divide-y divide-slate-200 bg-white">
+              <tr><td colspan="13" class="px-4 py-8 text-center text-slate-400">Ejecuta la revisión en el Paso 4 para ver los resultados aquí.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Individual Worker Detail Panel -->
+      <div id="individual-detail-card" class="hidden bg-white rounded-xl shadow-sm border border-slate-300 p-5">
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-3 mb-4 border-b border-slate-200">
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-sky-600">Ficha Individual de Auditoría</span>
+            <h3 id="ind-worker-name" class="text-lg font-bold text-slate-900">TRABAJADOR</h3>
+            <p id="ind-worker-meta" class="text-xs text-slate-500">DNI: --- | Servicio: ---</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 no-print">
+            <div class="flex items-center gap-1.5 bg-slate-100 border border-slate-300 rounded-lg px-2.5 py-1.5">
+              <label for="ind-filter-select" class="text-[11px] font-bold text-slate-700">Filtrar vista/descarga:</label>
+              <select id="ind-filter-select" onchange="renderIndividualDetailRows()" class="bg-white border border-slate-300 rounded px-2 py-1 text-xs font-semibold text-slate-800">
+                <option value="ALL">Todos los días del mes</option>
+                <option value="FALTAS">Solo Faltas (Injust., Tard. ≥31m, Alertas)</option>
+                <option value="FALTAS_OMISIONES">Faltas + Omisiones de Marcación</option>
+                <option value="INCIDENCIAS">Todas las Incidencias (Faltas, Omis., Tard., Alertas)</option>
+                <option value="LABORADOS">Todos los Turnos Programados (sin Libres)</option>
+              </select>
+            </div>
+            <button onclick="exportSingleWorkerJPG()" class="bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold px-3 py-2 rounded-lg shadow-sm transition flex items-center gap-1">
+              🖼️ Descargar Imagen (.JPG)
+            </button>
+            <button onclick="exportSingleWorkerExcel()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3 py-2 rounded-lg shadow-sm transition flex items-center gap-1">
+              📊 Descargar Excel (.XLSX)
+            </button>
+            <button onclick="document.getElementById('individual-detail-card').classList.add('hidden')" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-lg font-semibold">
+              Cerrar ✕
+            </button>
+          </div>
+        </div>
+
+        <!-- Exportable Printable/Image Area -->
+        <div id="individual-export-area" class="bg-white p-3 rounded-lg">
+          <div id="ind-export-banner" class="hidden mb-3 pb-2 border-b-2 border-slate-800 flex items-center justify-between">
+            <div>
+              <div class="text-[11px] font-bold text-slate-500 uppercase">Hospital Regional Docente de Cajamarca — Área de Registro y Control</div>
+              <div id="ind-export-title" class="text-base font-extrabold text-slate-900"></div>
+              <div id="ind-export-sub" class="text-xs text-slate-600"></div>
+            </div>
+            <div id="ind-export-filter-badge" class="text-xs font-bold bg-slate-800 text-white px-2.5 py-1 rounded"></div>
+          </div>
+
+          <div class="overflow-x-auto border border-slate-200 rounded-lg">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-slate-100 text-slate-700 font-semibold">
+                <tr>
+                  <th class="px-2.5 py-2">Día / Fecha</th>
+                  <th class="px-2.5 py-2">Turno Base</th>
+                  <th class="px-2.5 py-2">Turno Efectivo (Modif. / Lic.)</th>
+                  <th class="px-2.5 py-2">Horario Esperado</th>
+                  <th class="px-2.5 py-2">Entrada Real</th>
+                  <th class="px-2.5 py-2">Salida Real</th>
+                  <th class="px-2.5 py-2 text-center">Tard. (Min)</th>
+                  <th class="px-2.5 py-2">Estado Auditoría</th>
+                  <th class="px-2.5 py-2">Observaciones / Expediente</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-individual-days" class="divide-y divide-slate-200 bg-white"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- GOOGLE DRIVE CONFIG MODAL -->
+  <div id="driveModal" class="fixed inset-0 bg-slate-900/60 hidden items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+        <h3 class="text-base font-bold text-slate-800 flex items-center gap-2">
+          <svg class="w-5 h-5 text-sky-600" fill="currentColor" viewBox="0 0 24 24"><path d="M7.71 3.5L1.15 15l3.43 6 6.55-11.5L7.71 3.5zm1.42 0l6.56 11.5h6.86L16 3.5H9.13zm6.28 12.5L12 22h10.29l3.42-6H15.41z"/></svg>
+          Sincronización con Google Drive
+        </h3>
+        <button onclick="closeDriveConfigModal()" class="text-slate-400 hover:text-slate-700 font-bold">✕</button>
+      </div>
+      <p class="text-xs text-slate-600 leading-relaxed">
+        Para guardar y recuperar tus bases de cambios, licencias y auditorías directamente en tu carpeta de Google Drive (<code class="bg-slate-100 px-1 rounded">Auditor_Asistencia_HRDC_Respaldo.json</code>) desde tu trabajo o tu casa:
+      </p>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">Google OAuth 2.0 Client ID (Web Application)</label>
+          <input id="google-client-id" type="text" placeholder="1234567890-xxxxxxxx.apps.googleusercontent.com" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+          <p class="text-[11px] text-slate-400 mt-1">Créalo gratis en Google Cloud Console &rarr; APIs y servicios &rarr; Credenciales (habilitando Google Drive API).</p>
+        </div>
+        <div class="flex flex-wrap gap-2 pt-2">
+          <button onclick="connectGoogleDrive()" class="bg-sky-600 hover:bg-sky-700 text-white font-bold px-4 py-2 rounded-lg">
+            1. Conectar Cuenta Google
+          </button>
+          <button onclick="saveStateToDrive()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-lg">
+            2. Guardar Respaldo Ahora
+          </button>
+          <button onclick="loadStateFromDrive()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-4 py-2 rounded-lg">
+            3. Restaurar desde Drive
+          </button>
+        </div>
+      </div>
+      <div class="bg-slate-50 border border-slate-200 rounded-lg p-3 text-[11px] text-slate-600">
+        <strong>Nota:</strong> Incluso sin configurar Google Drive, toda tu sesión se guarda automáticamente en este navegador y puedes usar los botones <strong>⬇ .JSON</strong> / <strong>⬆ .JSON</strong> arriba para mover tu respaldo entre PCs en segundos.
+      </div>
+    </div>
+  </div>
+
+  <!-- APPLICATION SCRIPT -->
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    // ==================== GLOBAL STATE ====================
+    const DEFAULT_SHIFTS = {
+      'M':    { desc: 'Mañana', start: '06:30', end: '12:30', overnight: false, evaluate: true },
+      'T':    { desc: 'Tarde', start: '12:30', end: '18:30', overnight: false, evaluate: true },
+      'MT':   { desc: 'Mañana y Tarde', start: '06:30', end: '18:30', overnight: false, evaluate: true },
+      'M/T':  { desc: 'Mañana y Tarde', start: '06:30', end: '18:30', overnight: false, evaluate: true },
+      'N':    { desc: 'Noche', start: '18:30', end: '06:30', overnight: true, evaluate: true },
+      'GDO':  { desc: 'Guardia Diurna Ordinaria', start: '06:30', end: '18:30', overnight: false, evaluate: true },
+      'GD':   { desc: 'Guardia Diurna (Alias)', start: '06:30', end: '18:30', overnight: false, evaluate: true },
+      'GNO':  { desc: 'Guardia Nocturna Ordinaria', start: '18:30', end: '06:30', overnight: true, evaluate: true },
+      'GN':   { desc: 'Guardia Nocturna (Alias)', start: '18:30', end: '06:30', overnight: true, evaluate: true },
+      'GDDF': { desc: 'Guardia Diurna Dom/Feriado', start: '06:30', end: '18:30', overnight: false, evaluate: true },
+      'GDF':  { desc: 'Guardia Diurna Feriado (Alias)', start: '06:30', end: '18:30', overnight: false, evaluate: true },
+      'GNDF': { desc: 'Guardia Nocturna Dom/Feriado', start: '18:30', end: '06:30', overnight: true, evaluate: true },
+      'GNF':  { desc: 'Guardia Nocturna Feriado (Alias)', start: '18:30', end: '06:30', overnight: true, evaluate: true },
+      'D':    { desc: 'Turno Diurno (Alias)', start: '06:30', end: '18:30', overnight: false, evaluate: true },
+      'L':    { desc: 'Día Libre', start: '', end: '', overnight: false, evaluate: false },
+      'VAC':  { desc: 'Vacaciones (en Horario)', start: '', end: '', overnight: false, evaluate: false },
+      'ON':   { desc: 'Onomástico', start: '', end: '', overnight: false, evaluate: false }
+    };
+
+    let appState = {
+      dbDirectory: [],      // { name, normName, cargo, dni, regimen, servicio }
+      globalChanges: [],    // { id, tipo, expediente, trab1, normTrab1, fecha1, shift1, trab2, normTrab2, fecha2, shift2, servicio, obs, improcedente }
+      schedule: {
+        service: '',
+        month: 12,
+        year: 2026,
+        workers: []         // { id, name, normName, dni, days: { 1: 'GDO', 2: 'L', ... } }
+      },
+      shiftDict: JSON.parse(JSON.stringify(DEFAULT_SHIFTS)),
+      areaShiftDicts: { 'GENERAL': JSON.parse(JSON.stringify(DEFAULT_SHIFTS)) },
+      activeDictArea: 'GENERAL',
+      licenses: [],         // { id, workerId, workerName, normName, type, startDate, endDate, doc }
+      biometricReports: [], // { fileName, dni, name, normName, period, punchesByDate: { 'YYYY-MM-DD': ['06:30', '18:45'] }, punchesByDay: { 1: ['06:30', '18:45'] } }
+      auditResults: null,   // Generated summary & daily details
+      selectedWorkerDetail: null
+    };
+
+    let googleAccessToken = null;
+    let tokenClient = null;
+
+    // ==================== INITIALIZATION & LOCAL STORAGE ====================
+    window.addEventListener('DOMContentLoaded', () => {
+      const saved = localStorage.getItem('hrdc_auditor_state_v1');
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          appState = { ...appState, ...parsed };
+          if (!appState.shiftDict) appState.shiftDict = JSON.parse(JSON.stringify(DEFAULT_SHIFTS));
+          if (!appState.areaShiftDicts || !Object.keys(appState.areaShiftDicts).length) {
+            appState.areaShiftDicts = { 'GENERAL': JSON.parse(JSON.stringify(appState.shiftDict)) };
+          }
+          if (!appState.activeDictArea || !appState.areaShiftDicts[appState.activeDictArea]) {
+            appState.activeDictArea = Object.keys(appState.areaShiftDicts)[0];
+          }
+        } catch (e) { console.warn('Error loading saved state', e); }
+      }
+      const savedClientId = localStorage.getItem('hrdc_google_client_id');
+      if (savedClientId) document.getElementById('google-client-id').value = savedClientId;
+
+      refreshAllUI();
+      addLicenseIntervalRow();
+    });
+
+    function persistLocal() {
+      try {
+        localStorage.setItem('hrdc_auditor_state_v1', JSON.stringify(appState));
+      } catch (e) { console.warn('LocalStorage full or unavailable', e); }
+    }
+
+    function refreshAllUI() {
+      document.getElementById('kpi-db-count').textContent = appState.dbDirectory.length;
+      const cambios = appState.globalChanges.filter(x => x.tipo === 'CAMBIO' && !x.improcedente).length;
+      const reprogs = appState.globalChanges.filter(x => x.tipo === 'REPROGRAMACION' && !x.improcedente).length;
+      const improc = appState.globalChanges.filter(x => x.improcedente).length;
+      document.getElementById('kpi-cambios-count').textContent = cambios;
+      document.getElementById('kpi-reprog-count').textContent = reprogs;
+      document.getElementById('kpi-improcedente-count').textContent = improc;
+      document.getElementById('badge-cambios-count').textContent = appState.globalChanges.length;
+
+      document.getElementById('sched-service').value = appState.schedule.service || '';
+      document.getElementById('sched-month').value = appState.schedule.month || 12;
+      document.getElementById('sched-year').value = appState.schedule.year || 2026;
+      document.getElementById('sched-worker-total').textContent = `${appState.schedule.workers.length} trabajadores`;
+      document.getElementById('badge-horario-count').textContent = appState.schedule.workers.length;
+
+      document.getElementById('badge-licencias-count').textContent = appState.licenses.length;
+      document.getElementById('badge-marcaciones-count').textContent = appState.biometricReports.length;
+
+      renderIncidenciasTable();
+      renderShiftDictTable();
+      renderScheduleMatrix();
+      populateLicenseWorkerDropdown();
+      renderLicensesTable();
+      renderBiometricFilesTable();
+      if (appState.auditResults) renderAuditResults();
+    }
+
+    function switchTab(n) {
+      for (let i = 1; i <= 5; i++) {
+        document.getElementById(`tab-${i}`).classList.toggle('hidden', i !== n);
+        document.getElementById(`tab-btn-${i}`).classList.toggle('tab-active', i === n);
+      }
+    }
+
+    // ==================== NAME NORMALIZATION & FUZZY MATCHING ====================
+    function normalizeName(str) {
+      if (!str) return '';
+      return str.toString()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase()
+        .replace(/[^A-Z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function nameSimilarity(n1, n2) {
+      const a = normalizeName(n1);
+      const b = normalizeName(n2);
+      if (!a || !b) return 0;
+      if (a === b) return 1.0;
+      const tokensA = a.split(' ').filter(t => t.length > 1);
+      const tokensB = b.split(' ').filter(t => t.length > 1);
+      if (!tokensA.length || !tokensB.length) return 0;
+      let matches = 0;
+      tokensA.forEach(t => { if (tokensB.includes(t)) matches++; });
+      return (2 * matches) / (tokensA.length + tokensB.length);
+    }
+
+    function findBestWorkerMatch(targetName, workersList, targetDni = '') {
+      if (targetDni) {
+        const byDni = workersList.find(w => w.dni && w.dni === targetDni);
+        if (byDni) return byDni;
+      }
+      const cleanTarget = normalizeName(targetName).replace(/\b(REPORTE|MARCACIONES|ASISTENCIA|PDF)\b/g, '').trim();
+      let best = null;
+      let bestScore = 0;
+      for (const w of workersList) {
+        const score = nameSimilarity(cleanTarget, w.name);
+        if (score > bestScore) {
+          bestScore = score;
+          best = w;
+        }
+      }
+      return bestScore >= 0.65 ? best : null;
+    }
+
+    function lookupDNIInDB(name) {
+      const match = findBestWorkerMatch(name, appState.dbDirectory);
+      return match && match.dni ? match.dni : '';
+    }
+
+    // ==================== DATE & SHIFT STRING PARSER (EXCEL) ====================
+    function parseExcelDateShiftCell(val) {
+      if (!val) return [];
+      if (val instanceof Date && !isNaN(val)) {
+        const y = val.getFullYear();
+        const m = String(val.getMonth() + 1).padStart(2, '0');
+        const d = String(val.getDate()).padStart(2, '0');
+        return [{ date: `${y}-${m}-${d}`, shift: '' }];
+      }
+      let str = val.toString().trim().toUpperCase();
+      // Fix double slashes and typo years like 20026 -> 2026
+      str = str.replace(/\/+/g, '/').replace(/200(\d{2})/g, '20$1');
+      // Extract shift suffix after '-'
+      let shift = '';
+      const dashIdx = str.indexOf('-');
+      let datePart = str;
+      if (dashIdx !== -1) {
+        datePart = str.slice(0, dashIdx).trim();
+        shift = str.slice(dashIdx + 1).trim().replace(/[^A-Z\/]/g, '');
+      }
+      // Handle multi-day format like "10,11/11/2026"
+      const mMulti = datePart.match(/^([\d,\s]+)\/(\d{1,2})\/(\d{2,4})$/);
+      if (mMulti) {
+        const days = mMulti[1].split(',').map(x => parseInt(x.trim(), 10)).filter(n => !isNaN(n));
+        const month = String(parseInt(mMulti[2], 10)).padStart(2, '0');
+        let year = mMulti[3];
+        if (year.length === 2) year = '20' + year;
+        return days.map(d => ({
+          date: `${year}-${month}-${String(d).padStart(2, '0')}`,
+          shift
+        }));
+      }
+      return [];
+    }
+
+    // ==================== STEP 1: EXCEL PARSER ====================
+    function handleExcelUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const data = new Uint8Array(e.target.result);
+        const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+
+        // 1. Parse DB sheet if present
+        if (workbook.SheetNames.includes('DB')) {
+          const rows = XLSX.utils.sheet_to_json(workbook.Sheets['DB'], { defval: '' });
+          appState.dbDirectory = rows
+            .filter(r => r['Apellidos y Nombres'])
+            .map(r => ({
+              name: r['Apellidos y Nombres'].toString().trim(),
+              normName: normalizeName(r['Apellidos y Nombres']),
+              cargo: (r['Cargo'] || '').toString().trim(),
+              dni: (r['DNI'] || '').toString().replace(/\.0$/, '').trim(),
+              regimen: (r['Reg. Laboral'] || '').toString().trim(),
+              servicio: (r['Servicio'] || '').toString().trim()
+            }));
+        }
+
+        const newChanges = [];
+
+        // 2. Parse "Cambios de Turno"
+        const sheetCambiosName = workbook.SheetNames.find(s => normalizeName(s).includes('CAMBIO'));
+        if (sheetCambiosName) {
+          const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetCambiosName], { defval: '' });
+          rows.forEach((r, idx) => {
+            const sol = (r['Solicitante'] || '').toString().trim();
+            const trab2 = (r['Apellidos y Nombres'] || '').toString().trim();
+            if (!sol && !trab2) return;
+            const obs = (r['Observaciones'] || '').toString().trim();
+            const improc = /IMPROCEDENTE|DENEGAD|ANULAD|SIN EFECTO/i.test(obs);
+            const exp = (r['Expediente'] || '').toString().trim();
+            const f1List = parseExcelDateShiftCell(r['Fecha Solicitada']);
+            const f2List = parseExcelDateShiftCell(r['Fecha devolución'] || r['Fecha devolucion']);
+
+            const maxLen = Math.max(f1List.length, f2List.length, 1);
+            for (let i = 0; i < maxLen; i++) {
+              const p1 = f1List[i] || f1List[0] || { date: '', shift: '' };
+              const p2 = f2List[i] || f2List[0] || { date: '', shift: '' };
+              newChanges.push({
+                id: `CAM-${idx}-${i}-${Date.now()}`,
+                tipo: 'CAMBIO',
+                expediente: exp,
+                trab1: sol,
+                normTrab1: normalizeName(sol),
+                fecha1: p1.date,
+                shift1: p1.shift,
+                trab2: trab2,
+                normTrab2: normalizeName(trab2),
+                fecha2: p2.date,
+                shift2: p2.shift,
+                servicio: (r['Servicio'] || '').toString().trim(),
+                obs,
+                improcedente: improc
+              });
+            }
+          });
+        }
+
+        // 3. Parse "Reprogramaciones"
+        const sheetReprogName = workbook.SheetNames.find(s => normalizeName(s).includes('REPROGRAM'));
+        if (sheetReprogName) {
+          const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetReprogName], { defval: '' });
+          rows.forEach((r, idx) => {
+            const sol = (r['Apellidos y Nombres'] || '').toString().trim();
+            if (!sol) return;
+            const obs = (r['Observaciones'] || '').toString().trim();
+            const improc = /IMPROCEDENTE|DENEGAD|ANULAD|SIN EFECTO/i.test(obs);
+            const exp = (r['Expediente'] || '').toString().trim();
+            const f1List = parseExcelDateShiftCell(r['Fecha Programada']);
+            const f2List = parseExcelDateShiftCell(r['Fecha Re-Programación'] || r['Fecha Re-Programacion']);
+
+            const maxLen = Math.max(f1List.length, f2List.length, 1);
+            for (let i = 0; i < maxLen; i++) {
+              const p1 = f1List[i] || f1List[0] || { date: '', shift: '' };
+              const p2 = f2List[i] || f2List[0] || { date: '', shift: p1.shift };
+              newChanges.push({
+                id: `REP-${idx}-${i}-${Date.now()}`,
+                tipo: 'REPROGRAMACION',
+                expediente: exp,
+                trab1: sol,
+                normTrab1: normalizeName(sol),
+                fecha1: p1.date,
+                shift1: p1.shift,
+                trab2: '',
+                normTrab2: '',
+                fecha2: p2.date,
+                shift2: p2.shift || p1.shift,
+                servicio: (r['Servicio'] || '').toString().trim(),
+                obs,
+                improcedente: improc
+              });
+            }
+          });
+        }
+
+        appState.globalChanges = newChanges;
+        persistLocal();
+        refreshAllUI();
+        alert(`Base cargada exitosamente: ${appState.dbDirectory.length} trabajadores en directorio y ${newChanges.length} registros de cambios/reprogramaciones.`);
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function toggleManualCambioFields() {
+      const tipo = document.getElementById('man-inc-tipo').value;
+      document.getElementById('man-inc-trab2-wrap').classList.toggle('hidden', tipo !== 'CAMBIO');
+    }
+
+    function addManualIncident() {
+      const tipo = document.getElementById('man-inc-tipo').value;
+      const trab1 = document.getElementById('man-inc-trab1').value.trim().toUpperCase();
+      const f1Raw = document.getElementById('man-inc-fecha1').value.trim();
+      const f2Raw = document.getElementById('man-inc-fecha2').value.trim();
+      const exp = document.getElementById('man-inc-exp').value.trim();
+      const trab2 = document.getElementById('man-inc-trab2').value.trim().toUpperCase();
+
+      if (!trab1 || !f1Raw) {
+        alert('Ingresa al menos el nombre del solicitante y la fecha original.');
+        return;
+      }
+      const p1 = parseExcelDateShiftCell(f1Raw)[0] || { date: '', shift: '' };
+      const p2 = parseExcelDateShiftCell(f2Raw)[0] || { date: '', shift: p1.shift };
+
+      appState.globalChanges.unshift({
+        id: `MAN-${Date.now()}`,
+        tipo,
+        expediente: exp || 'MANUAL',
+        trab1,
+        normTrab1: normalizeName(trab1),
+        fecha1: p1.date,
+        shift1: p1.shift,
+        trab2: tipo === 'CAMBIO' ? trab2 : '',
+        normTrab2: tipo === 'CAMBIO' ? normalizeName(trab2) : '',
+        fecha2: p2.date,
+        shift2: p2.shift || p1.shift,
+        servicio: appState.schedule.service || '',
+        obs: 'Ingreso manual',
+        improcedente: false
+      });
+
+      document.getElementById('man-inc-trab1').value = '';
+      document.getElementById('man-inc-fecha1').value = '';
+      document.getElementById('man-inc-fecha2').value = '';
+      document.getElementById('man-inc-exp').value = '';
+      document.getElementById('man-inc-trab2').value = '';
+
+      persistLocal();
+      refreshAllUI();
+    }
+
+    function clearGlobalChanges() {
+      if (!confirm('¿Deseas limpiar toda la base cargada de cambios y reprogramaciones?')) return;
+      appState.globalChanges = [];
+      persistLocal();
+      refreshAllUI();
+    }
+
+    function renderIncidenciasTable() {
+      const q = normalizeName(document.getElementById('search-incidencias').value);
+      const filterTipo = document.getElementById('filter-inc-tipo').value;
+      const tbody = document.getElementById('tbody-incidencias');
+
+      const filtered = appState.globalChanges.filter(item => {
+        if (filterTipo === 'CAMBIO' && item.tipo !== 'CAMBIO') return false;
+        if (filterTipo === 'REPROGRAMACION' && item.tipo !== 'REPROGRAMACION') return false;
+        if (filterTipo === 'IMPROCEDENTE' && !item.improcedente) return false;
+        if (!q) return true;
+        const hay = normalizeName(`${item.trab1} ${item.trab2} ${item.expediente} ${item.servicio} ${item.fecha1} ${item.fecha2}`);
+        return hay.includes(q);
+      });
+
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="7" class="px-4 py-6 text-center text-slate-400">No hay registros que coincidan con el filtro.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.slice(0, 250).map(item => `
+        <tr class="${item.improcedente ? 'bg-amber-50/70' : 'hover:bg-slate-50'}">
+          <td class="px-3 py-2">
+            <span class="badge ${item.tipo === 'CAMBIO' ? 'bg-sky-100 text-sky-800' : 'bg-indigo-100 text-indigo-800'}">
+              ${item.tipo === 'CAMBIO' ? 'Cambio' : 'Reprog.'}
+            </span>
+          </td>
+          <td class="px-3 py-2 font-mono font-semibold text-slate-700">${item.expediente || '-'}</td>
+          <td class="px-3 py-2 font-medium text-slate-800">${item.trab1}</td>
+          <td class="px-3 py-2 font-mono">${item.fecha1} <strong class="text-sky-700">${item.shift1}</strong></td>
+          <td class="px-3 py-2 text-slate-700">${item.trab2 || '—'}</td>
+          <td class="px-3 py-2 font-mono">${item.fecha2} <strong class="text-indigo-700">${item.shift2}</strong></td>
+          <td class="px-3 py-2">
+            ${item.improcedente
+              ? `<span class="badge bg-amber-200 text-amber-900">IMPROCEDENTE</span> <span class="text-[11px] text-amber-800">${item.obs}</span>`
+              : `<span class="text-emerald-700 font-semibold">Válido</span> <span class="text-slate-400">${item.obs}</span>`}
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    // ==================== STEP 2: SCHEDULE PDF PARSER ====================
+    async function handleSchedulePDFUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const arrayBuffer = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+
+      let allItems = [];
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const page = await pdf.getPage(p);
+        const viewport = page.getViewport({ scale: 1.0 });
+        const content = await page.getTextContent();
+        content.items.forEach(item => {
+          const str = item.str.trim();
+          if (!str) return;
+          const x = item.transform[4];
+          const y = viewport.height - item.transform[5] + (p - 1) * 1000;
+          allItems.push({ str, x, y, page: p });
+        });
+      }
+
+      // Extract metadata (Service, Month, Year)
+      const fullText = allItems.map(i => i.str).join(' ');
+      const mesMap = {
+        'ENERO': 1, 'FEBRERO': 2, 'MARZO': 3, 'ABRIL': 4, 'MAYO': 5, 'JUNIO': 6,
+        'JULIO': 7, 'AGOSTO': 8, 'SEPTIEMBRE': 9, 'SETIEMBRE': 9, 'OCTUBRE': 10, 'NOVIEMBRE': 11, 'DICIEMBRE': 12
+      };
+      const mesMatch = fullText.match(/MES\s*:\s*([A-ZÁÉÍÓÚ]+)\s*-?\s*(20\d{2})/i);
+      if (mesMatch) {
+        const mName = normalizeName(mesMatch[1]);
+        if (mesMap[mName]) appState.schedule.month = mesMap[mName];
+        appState.schedule.year = parseInt(mesMatch[2], 10);
+      }
+      const persMatch = fullText.match(/PERSONAL\s*:\s*([A-ZÁÉÍÓÚ\s]+?)(?=MES\s*:|FECHA)/i);
+      if (persMatch) {
+        appState.schedule.service = persMatch[1].trim();
+      } else {
+        appState.schedule.service = file.name.replace(/\.pdf$/i, '');
+      }
+
+      // Find header row containing day numbers 1..31
+      const fechaWord = allItems.find(i => i.str.toUpperCase() === 'FECHA');
+      const headerY = fechaWord ? fechaWord.y : 108;
+      const dayCols = allItems
+        .filter(i => Math.abs(i.y - headerY) < 8 && /^\d{1,2}$/.test(i.str))
+        .map(i => ({ day: parseInt(i.str, 10), x: i.x }))
+        .filter(d => d.day >= 1 && d.day <= 31)
+        .sort((a, b) => a.x - b.x);
+
+      // Deduplicate day columns if needed
+      const uniqueDayCols = [];
+      dayCols.forEach(dc => {
+        if (!uniqueDayCols.some(u => u.day === dc.day)) uniqueDayCols.push(dc);
+      });
+
+      const minDayX = uniqueDayCols.length ? uniqueDayCols[0].x - 10 : 148;
+      const maxDayX = uniqueDayCols.length ? uniqueDayCols[uniqueDayCols.length - 1].x + 12 : 718;
+
+      // Find footer boundary ("CLAVES:" or "FIRMA DIGITAL")
+      const clavesWords = allItems.filter(i => i.str.toUpperCase().startsWith('CLAVES')).sort((a, b) => a.x - b.x);
+      const firstClavesY = clavesWords.length ? Math.min(...clavesWords.map(c => c.y)) : 99999;
+      const footerY = firstClavesY < 99999 ? firstClavesY - 5 : 99999;
+
+      // Reset area dictionaries for this schedule
+      const newAreaDicts = {};
+      const normalizeAreaKey = (txt) => {
+        return normalizeName(txt)
+          .replace(/^CLAVES\s*:?\s*/, '')
+          .replace(/^AREA\s+DE\s+/, '')
+          .replace(/^AREA\s+/, '')
+          .trim() || 'GENERAL';
+      };
+
+      // Extract legend times below CLAVES: (supports multiple side-by-side CLAVES blocks per area)
+      if (clavesWords.length > 0) {
+        const legendItems = allItems.filter(i => i.y >= firstClavesY - 2 && i.y <= firstClavesY + 95);
+        // Build X-range buckets for each CLAVES header
+        const buckets = clavesWords.map((cw, idx) => {
+          const headerLineItems = legendItems.filter(i => Math.abs(i.y - cw.y) <= 4 && i.x >= cw.x && i.x < (clavesWords[idx + 1] ? clavesWords[idx + 1].x - 10 : 560));
+          const areaLabelRaw = headerLineItems.sort((a, b) => a.x - b.x).map(i => i.str).join(' ');
+          const areaKey = normalizeAreaKey(areaLabelRaw);
+          newAreaDicts[areaKey] = JSON.parse(JSON.stringify(DEFAULT_SHIFTS));
+          return {
+            areaKey,
+            minX: cw.x - 10,
+            maxX: clavesWords[idx + 1] ? clavesWords[idx + 1].x - 10 : 560
+          };
+        });
+
+        buckets.forEach(bkt => {
+          const bktItems = legendItems.filter(i => i.x >= bkt.minX && i.x < bkt.maxX);
+          const bktLines = groupItemsByY(bktItems, 4);
+          bktLines.forEach(line => {
+            // Reconstruct line text joining split colon tokens like "12 : 00" -> "12:00"
+            const txt = line.sort((a, b) => a.x - b.x).map(i => i.str).join(' ').replace(/(\d{2})\s*:\s*(\d{2})/g, '$1:$2');
+            const timeMatch = txt.match(/(\d{2}:\d{2})\s*(am|pm)?\s*a\s*(\d{2}:\d{2})\s*(am|pm)?/i);
+            if (timeMatch) {
+              const start24 = to24Hour(timeMatch[1], timeMatch[2]);
+              const end24 = to24Hour(timeMatch[3], timeMatch[4]);
+              const overnight = parseInt(end24.split(':')[0], 10) < parseInt(start24.split(':')[0], 10);
+              const prefix = txt.split('=')[0].toUpperCase();
+              ['M', 'T', 'M/T', 'MT', 'GDO', 'GDDF', 'GNO', 'GNDF', 'N'].forEach(code => {
+                const regex = new RegExp(`(^|[^A-Z/])${code.replace('/', '\\/')}([^A-Z/]|$)`);
+                if (regex.test(prefix) && newAreaDicts[bkt.areaKey][code]) {
+                  newAreaDicts[bkt.areaKey][code].start = start24;
+                  newAreaDicts[bkt.areaKey][code].end = end24;
+                  newAreaDicts[bkt.areaKey][code].overnight = overnight;
+                }
+              });
+            }
+          });
+        });
+      }
+
+      if (!Object.keys(newAreaDicts).length) {
+        newAreaDicts['GENERAL'] = JSON.parse(JSON.stringify(DEFAULT_SHIFTS));
+      }
+      appState.areaShiftDicts = newAreaDicts;
+      appState.activeDictArea = Object.keys(newAreaDicts)[0];
+      appState.shiftDict = newAreaDicts[appState.activeDictArea];
+
+      // Extract body rows (both Sub-Area banner rows and Worker rows) between headerY + 10 and footerY
+      const bodyItems = allItems.filter(i => i.y > headerY + 10 && i.y < footerY);
+      const bodyLines = groupItemsByY(bodyItems, 5);
+
+      let currentArea = Object.keys(newAreaDicts)[0] || 'GENERAL';
+      const workers = [];
+
+      bodyLines.forEach((line, idx) => {
+        const sortedLine = line.sort((a, b) => a.x - b.x);
+        const rowY = sortedLine[0].y;
+        const leftTokens = sortedLine.filter(i => i.x < minDayX - 2);
+        const gridTokens = sortedLine.filter(i => i.x >= minDayX && i.x <= maxDayX);
+
+        // Detect Sub-Area Banner Row (e.g., centered "AREA DE LAVANDERIA" or "INFRAESTRUCTURA" with no left name tokens)
+        if (leftTokens.length === 0 && gridTokens.length > 0) {
+          const bannerText = gridTokens.map(i => i.str).join(' ').trim();
+          if (bannerText.length >= 5 && !/^[MTNLGDVACON/\s]+$/i.test(bannerText)) {
+            const candidateKey = normalizeAreaKey(bannerText);
+            // Match with existing CLAVES area key if similar, otherwise register new area inheriting first dict
+            const matchedKey = Object.keys(appState.areaShiftDicts).find(k => k === candidateKey || k.includes(candidateKey) || candidateKey.includes(k));
+            if (matchedKey) {
+              currentArea = matchedKey;
+            } else {
+              currentArea = candidateKey;
+              appState.areaShiftDicts[currentArea] = JSON.parse(JSON.stringify(Object.values(appState.areaShiftDicts)[0]));
+            }
+            return;
+          }
+        }
+
+        // Otherwise parse Worker Row
+        const rawName = leftTokens.map(i => i.str).join(' ').replace(/\s+/g, ' ').trim();
+        if (!rawName || rawName.length < 5 || !/[A-ZÁÉÍÓÚÑ]{2,}/.test(rawName.toUpperCase())) return;
+
+        const daysObj = {};
+        uniqueDayCols.forEach(dc => {
+          let bestTok = null;
+          let bestDist = 9.5;
+          gridTokens.forEach(tok => {
+            const dist = Math.abs(tok.x - dc.x);
+            if (dist < bestDist) {
+              bestDist = dist;
+              bestTok = tok;
+            }
+          });
+          if (bestTok) {
+            let code = bestTok.str.toUpperCase().replace(/[^A-Z/]/g, '');
+            if (code === 'MT') code = 'M/T';
+            daysObj[dc.day] = code;
+          } else {
+            daysObj[dc.day] = '';
+          }
+        });
+
+        const matchedBio = appState.biometricReports.find(b => nameSimilarity(b.name, rawName) >= 0.72);
+        const dni = matchedBio ? matchedBio.dni : lookupDNIInDB(rawName);
+
+        workers.push({
+          id: `W-${idx}-${Date.now()}`,
+          name: rawName,
+          normName: normalizeName(rawName),
+          dni,
+          area: currentArea,
+          days: daysObj
+        });
+      });
+
+      appState.schedule.workers = workers;
+      persistLocal();
+      refreshAllUI();
+      alert(`Horario cargado: ${workers.length} trabajadores extraídos para ${appState.schedule.service}.`);
+    }
+
+    function groupItemsByY(items, tolerance) {
+      const sorted = [...items].sort((a, b) => a.y - b.y);
+      const groups = [];
+      sorted.forEach(item => {
+        const g = groups.find(grp => Math.abs(grp[0].y - item.y) <= tolerance);
+        if (g) g.push(item);
+        else groups.push([item]);
+      });
+      return groups;
+    }
+
+    function to24Hour(hhmm, ampm) {
+      let [h, m] = hhmm.split(':').map(Number);
+      if (ampm) {
+        const ap = ampm.toLowerCase();
+        if (ap === 'pm' && h < 12) h += 12;
+        if (ap === 'am' && h === 12) h = 0;
+      }
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
+
+    function updateScheduleMeta() {
+      appState.schedule.service = document.getElementById('sched-service').value.trim();
+      appState.schedule.month = parseInt(document.getElementById('sched-month').value, 10);
+      appState.schedule.year = parseInt(document.getElementById('sched-year').value, 10);
+      persistLocal();
+    }
+
+    function changeActiveDictArea(areaKey) {
+      if (!appState.areaShiftDicts[areaKey]) return;
+      appState.activeDictArea = areaKey;
+      appState.shiftDict = appState.areaShiftDicts[areaKey];
+      persistLocal();
+      renderShiftDictTable();
+    }
+
+    function promptAddCustomArea() {
+      const name = prompt('Nombre de la nueva sub-área (ej. LAVANDERIA, INFRAESTRUCTURA, VIGILANCIA):');
+      if (!name) return;
+      const key = normalizeName(name);
+      if (!appState.areaShiftDicts[key]) {
+        appState.areaShiftDicts[key] = JSON.parse(JSON.stringify(DEFAULT_SHIFTS));
+      }
+      changeActiveDictArea(key);
+    }
+
+    function getShiftDictForArea(areaKey) {
+      if (areaKey && appState.areaShiftDicts && appState.areaShiftDicts[areaKey]) {
+        return appState.areaShiftDicts[areaKey];
+      }
+      const firstKey = appState.areaShiftDicts ? Object.keys(appState.areaShiftDicts)[0] : null;
+      return firstKey ? appState.areaShiftDicts[firstKey] : appState.shiftDict;
+    }
+
+    function renderShiftDictTable() {
+      const sel = document.getElementById('dict-area-select');
+      const areas = Object.keys(appState.areaShiftDicts || { 'GENERAL': appState.shiftDict });
+      if (!areas.includes(appState.activeDictArea)) appState.activeDictArea = areas[0];
+      sel.innerHTML = areas.map(a => `<option value="${a}" ${a === appState.activeDictArea ? 'selected' : ''}>${a}</option>`).join('');
+
+      const currentDict = getShiftDictForArea(appState.activeDictArea);
+      const tbody = document.getElementById('tbody-shift-dict');
+      const keys = ['M', 'T', 'M/T', 'N', 'GDO', 'GNO', 'GDDF', 'GNDF', 'L', 'VAC', 'ON'];
+      tbody.innerHTML = keys.map(code => {
+        const s = currentDict[code];
+        return `
+          <tr>
+            <td class="px-3 py-1.5 font-mono font-bold text-sky-700">${code}</td>
+            <td class="px-3 py-1.5 text-slate-700">${s.desc}</td>
+            <td class="px-3 py-1.5">
+              <input type="time" value="${s.start}" ${!s.evaluate ? 'disabled' : ''}
+                onchange="updateShiftDict('${code}', 'start', this.value)"
+                class="border border-slate-300 rounded px-2 py-0.5 text-xs disabled:bg-slate-100" />
+            </td>
+            <td class="px-3 py-1.5">
+              <input type="time" value="${s.end}" ${!s.evaluate ? 'disabled' : ''}
+                onchange="updateShiftDict('${code}', 'end', this.value)"
+                class="border border-slate-300 rounded px-2 py-0.5 text-xs disabled:bg-slate-100" />
+            </td>
+            <td class="px-3 py-1.5">
+              <input type="checkbox" ${s.overnight ? 'checked' : ''} ${!s.evaluate ? 'disabled' : ''}
+                onchange="updateShiftDict('${code}', 'overnight', this.checked)" />
+            </td>
+            <td class="px-3 py-1.5">
+              <span class="badge ${s.evaluate ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}">
+                ${s.evaluate ? 'Sí (Auditable)' : 'No (Libre/Justif.)'}
+              </span>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function updateShiftDict(code, field, val) {
+      const currentDict = getShiftDictForArea(appState.activeDictArea);
+      currentDict[code][field] = val;
+      if (code === 'M/T' && currentDict['MT']) currentDict['MT'][field] = val;
+      appState.shiftDict = currentDict;
+      persistLocal();
+    }
+
+    function renderScheduleMatrix() {
+      const thead = document.getElementById('thead-schedule-matrix');
+      const tbody = document.getElementById('tbody-schedule-matrix');
+      const workers = appState.schedule.workers;
+      if (!workers.length) {
+        thead.innerHTML = '';
+        tbody.innerHTML = `<tr><td class="px-4 py-8 text-slate-400">Sube el PDF de horario para visualizar la matriz de turnos.</td></tr>`;
+        return;
+      }
+
+      const daysInMonth = new Date(appState.schedule.year, appState.schedule.month, 0).getDate();
+      const areaOptions = Object.keys(appState.areaShiftDicts || { 'GENERAL': {} });
+      let headHtml = `<tr><th class="px-3 py-2 text-left sticky left-0 bg-slate-800 z-20 min-w-[210px]">Apellidos y Nombres</th><th class="px-2 py-2 text-left bg-slate-800 min-w-[120px]">Sub-Área</th>`;
+      for (let d = 1; d <= daysInMonth; d++) {
+        headHtml += `<th class="px-1.5 py-2 min-w-[38px]">${d}</th>`;
+      }
+      headHtml += `</tr>`;
+      thead.innerHTML = headHtml;
+
+      tbody.innerHTML = workers.map((w, wIdx) => {
+        const wArea = w.area || areaOptions[0] || 'GENERAL';
+        const areaSelectHtml = `<select onchange="editWorkerArea(${wIdx}, this.value)" class="text-[10px] font-bold bg-sky-50 text-sky-900 border border-sky-200 rounded px-1 py-0.5">
+          ${areaOptions.map(a => `<option value="${a}" ${a === wArea ? 'selected' : ''}>${a}</option>`).join('')}
+        </select>`;
+        let rowHtml = `<tr><td class="px-3 py-1.5 text-left font-semibold text-slate-800 sticky left-0 bg-white border-r border-slate-200 whitespace-nowrap">${w.name}</td><td class="px-2 py-1 text-left border-r border-slate-200 whitespace-nowrap">${areaSelectHtml}</td>`;
+        for (let d = 1; d <= daysInMonth; d++) {
+          const val = w.days[d] || '';
+          let cellBg = 'bg-white text-slate-800';
+          if (val === 'L') cellBg = 'bg-slate-100 text-slate-400';
+          else if (val === 'VAC') cellBg = 'bg-amber-100 text-amber-800 font-bold';
+          else if (val === 'ON') cellBg = 'bg-sky-100 text-sky-800 font-bold';
+          else if (val) cellBg = 'bg-emerald-50/60 text-emerald-900 font-semibold';
+
+          rowHtml += `<td class="p-0.5 border-r border-slate-100 ${cellBg}">
+            <input type="text" value="${val}" onchange="editScheduleCell(${wIdx}, ${d}, this.value)"
+              class="w-full text-center bg-transparent uppercase font-mono text-[11px] focus:bg-sky-100 focus:outline-none py-1" />
+          </td>`;
+        }
+        rowHtml += `</tr>`;
+        return rowHtml;
+      }).join('');
+    }
+
+    function editScheduleCell(wIdx, day, val) {
+      appState.schedule.workers[wIdx].days[day] = val.trim().toUpperCase();
+      persistLocal();
+    }
+    function editWorkerArea(wIdx, areaKey) {
+      appState.schedule.workers[wIdx].area = areaKey;
+      persistLocal();
+    }
+
+    // ==================== STEP 3: LICENSES & VACATIONS (DB IMPORT + MANUAL ENTRY) ====================
+    function populateLicenseWorkerDropdown() {
+      const sel = document.getElementById('lic-worker-select');
+      const workers = appState.schedule.workers;
+      if (!workers.length) {
+        sel.innerHTML = `<option value="">-- Seleccionar del horario (opcional) --</option>`;
+        return;
+      }
+      sel.innerHTML = `<option value="">-- Seleccionar del horario --</option>` +
+        workers.map(w => `<option value="${w.id}">${w.name} ${w.dni ? `(DNI: ${w.dni})` : ''}</option>`).join('');
+    }
+
+    function syncLicWorkerInput(workerId) {
+      const w = appState.schedule.workers.find(x => x.id === workerId);
+      if (w) {
+        document.getElementById('lic-worker-manual-name').value = w.name;
+      }
+    }
+
+    function addLicenseIntervalRow() {
+      const container = document.getElementById('lic-intervals-container');
+      const y = appState.schedule.year || 2026;
+      const m = String(appState.schedule.month || 12).padStart(2, '0');
+      const row = document.createElement('div');
+      row.className = 'grid grid-cols-1 sm:grid-cols-12 gap-2 items-end bg-white p-2.5 rounded-lg border border-slate-200 lic-interval-row';
+      row.innerHTML = `
+        <div class="sm:col-span-4">
+          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Tipo de Licencia / Descanso</label>
+          <select class="w-full border border-slate-300 rounded px-2 py-1.5 text-xs lic-type">
+            <option value="LICENCIA_ENFERMEDAD">Licencia por Enfermedad (E)</option>
+            <option value="VACACIONES">Vacaciones (VAC)</option>
+            <option value="OTRA_LICENCIA">Otra Licencia (Goce / Sin Goce / Paternidad / Fallec.)</option>
+          </select>
+        </div>
+        <div class="sm:col-span-3">
+          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Fecha Inicio</label>
+          <input type="date" value="${y}-${m}-01" class="w-full border border-slate-300 rounded px-2 py-1.5 text-xs lic-start" />
+        </div>
+        <div class="sm:col-span-3">
+          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Fecha Fin</label>
+          <input type="date" value="${y}-${m}-01" class="w-full border border-slate-300 rounded px-2 py-1.5 text-xs lic-end" />
+        </div>
+        <div class="sm:col-span-2 flex gap-1">
+          <input type="text" placeholder="Exp/CITT" class="w-full border border-slate-300 rounded px-2 py-1.5 text-xs lic-doc" />
+          <button type="button" onclick="this.closest('.lic-interval-row').remove()" class="text-rose-500 hover:bg-rose-50 px-2 rounded font-bold" title="Quitar intervalo">✕</button>
+        </div>
+      `;
+      container.appendChild(row);
+    }
+
+    function saveWorkerLicenses() {
+      const isChecked = document.getElementById('lic-active-checkbox').checked;
+      if (!isChecked) {
+        alert('Marca la casilla "☑️ Tiene Licencia / Vacaciones" para registrar los intervalos.');
+        return;
+      }
+      const workerId = document.getElementById('lic-worker-select').value;
+      const selectedWorker = appState.schedule.workers.find(w => w.id === workerId);
+      const manualName = document.getElementById('lic-worker-manual-name').value.trim().toUpperCase();
+      const finalName = manualName || (selectedWorker ? selectedWorker.name : '');
+
+      if (!finalName) {
+        alert('Selecciona un trabajador del horario o escribe sus Apellidos y Nombres.');
+        return;
+      }
+
+      const dni = selectedWorker && selectedWorker.dni ? selectedWorker.dni : lookupDNIInDB(finalName);
+      const rows = document.querySelectorAll('.lic-interval-row');
+      let added = 0;
+      rows.forEach(r => {
+        const type = r.querySelector('.lic-type').value;
+        const startDate = r.querySelector('.lic-start').value;
+        const endDate = r.querySelector('.lic-end').value;
+        const doc = r.querySelector('.lic-doc').value.trim();
+        if (startDate && endDate && endDate >= startDate) {
+          appState.licenses.unshift({
+            id: `LIC-MAN-${Date.now()}-${added}`,
+            workerId: selectedWorker ? selectedWorker.id : '',
+            dni,
+            workerName: finalName,
+            normName: normalizeName(finalName),
+            type,
+            startDate,
+            endDate,
+            doc,
+            source: 'Manual'
+          });
+          added++;
+        }
+      });
+
+      if (!added) {
+        alert('Verifica que las fechas de inicio y fin sean válidas (Fecha Fin >= Fecha Inicio).');
+        return;
+      }
+
+      document.getElementById('lic-worker-select').value = '';
+      document.getElementById('lic-worker-manual-name').value = '';
+      document.getElementById('lic-intervals-container').innerHTML = '';
+      addLicenseIntervalRow();
+      persistLocal();
+      refreshAllUI();
+    }
+
+    function parseFlexibleISODate(val) {
+      if (!val) return '';
+      if (val instanceof Date && !isNaN(val)) {
+        const y = val.getFullYear();
+        const m = String(val.getMonth() + 1).padStart(2, '0');
+        const d = String(val.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      }
+      const s = val.toString().trim();
+      const mIso = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+      if (mIso) return `${mIso[1]}-${String(mIso[2]).padStart(2, '0')}-${String(mIso[3]).padStart(2, '0')}`;
+      const mLatam = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})/);
+      if (mLatam) {
+        let yr = mLatam[3];
+        if (yr.length === 2) yr = '20' + yr;
+        return `${yr}-${String(mLatam[2]).padStart(2, '0')}-${String(mLatam[1]).padStart(2, '0')}`;
+      }
+      return '';
+    }
+
+    function classifyLicenseType(rawType) {
+      const t = normalizeName(rawType);
+      if (t.includes('VAC')) return 'VACACIONES';
+      if (t.includes('ENFERM') || t.includes('CITT') || t.includes('MEDICA') || t.includes('INCAPACIDAD') || t === 'E') return 'LICENCIA_ENFERMEDAD';
+      return 'OTRA_LICENCIA';
+    }
+
+    function handleLicensesExcelUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const data = new Uint8Array(e.target.result);
+        const wb = XLSX.read(data, { type: 'array', cellDates: true });
+        let importedCount = 0;
+
+        wb.SheetNames.forEach(sheetName => {
+          const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: '' });
+          rows.forEach((r, idx) => {
+            const keys = Object.keys(r);
+            const findCol = (patterns) => {
+              const k = keys.find(col => patterns.some(p => normalizeName(col).includes(p)));
+              return k ? r[k] : '';
+            };
+
+            const rawName = findCol(['APELLIDOS', 'TRABAJADOR', 'SERVIDOR', 'NOMBRES', 'PERSONAL']).toString().trim().toUpperCase();
+            const rawDni = findCol(['DNI', 'DOCUMENTO', 'CODIGO']).toString().replace(/\.0$/, '').trim();
+            const rawType = findCol(['TIPO', 'MOTIVO', 'CONCEPTO', 'LICENCIA', 'DESCANSO']).toString().trim();
+            const rawStart = findCol(['INICIO', 'DESDE', 'FECHA INI', 'DEL']);
+            const rawEnd = findCol(['FIN', 'HASTA', 'TERMINO', 'FECHA FIN', 'AL']) || rawStart;
+            const rawDoc = findCol(['CITT', 'EXPEDIENTE', 'EXP', 'SUSTENTO', 'RESOLUCION', 'DOC', 'OBSERVACION']).toString().trim();
+
+            if (!rawName && !rawDni) return;
+            const startDate = parseFlexibleISODate(rawStart);
+            const endDate = parseFlexibleISODate(rawEnd) || startDate;
+            if (!startDate) return;
+
+            const matchedW = findBestWorkerMatch(rawName, appState.schedule.workers, rawDni);
+            const resolvedName = rawName || (matchedW ? matchedW.name : `DNI ${rawDni}`);
+            const resolvedDni = rawDni || (matchedW ? matchedW.dni : lookupDNIInDB(resolvedName));
+            const licType = classifyLicenseType(rawType || sheetName);
+
+            appState.licenses.push({
+              id: `LIC-DB-${Date.now()}-${idx}-${importedCount}`,
+              workerId: matchedW ? matchedW.id : '',
+              dni: resolvedDni,
+              workerName: resolvedName,
+              normName: normalizeName(resolvedName),
+              type: licType,
+              startDate,
+              endDate,
+              doc: rawDoc || rawType,
+              source: 'Base Excel'
+            });
+            importedCount++;
+          });
+        });
+
+        persistLocal();
+        refreshAllUI();
+        alert(`Se importaron ${importedCount} registros a la base de licencias y vacaciones (conservando tus registros manuales previos).`);
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function downloadLicenseTemplate() {
+      const wb = XLSX.utils.book_new();
+      const sample = [
+        {
+          'DNI': '77660417',
+          'Apellidos y Nombres': 'ESTACIO TERRONES MAYCOL',
+          'Tipo': 'Licencia por Enfermedad',
+          'Fecha Inicio': '2026-11-10',
+          'Fecha Fin': '2026-11-12',
+          'CITT / Expediente': 'CITT A-191-00012345-26'
+        },
+        {
+          'DNI': '41234567',
+          'Apellidos y Nombres': 'CARDENAS BUENO ROSARIO',
+          'Tipo': 'Vacaciones',
+          'Fecha Inicio': '2026-11-15',
+          'Fecha Fin': '2026-11-29',
+          'CITT / Expediente': 'Rol Vacacional Noviembre'
+        }
+      ];
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sample), 'Base_Licencias');
+      XLSX.writeFile(wb, 'Plantilla_Base_Licencias_HRDC.xlsx');
+    }
+
+    function clearAllLicenses() {
+      if (!confirm('¿Estás seguro de eliminar toda la base de licencias y vacaciones?')) return;
+      appState.licenses = [];
+      persistLocal();
+      refreshAllUI();
+    }
+
+    function removeLicense(id) {
+      appState.licenses = appState.licenses.filter(l => l.id !== id);
+      persistLocal();
+      refreshAllUI();
+    }
+
+    function renderLicensesTable() {
+      const tbody = document.getElementById('tbody-licencias');
+      const totalLabel = document.getElementById('lic-total-label');
+      if (totalLabel) totalLabel.textContent = appState.licenses.length;
+
+      const q = normalizeName((document.getElementById('search-licencias') || {}).value || '');
+      const filtered = appState.licenses.filter(l => {
+        if (!q) return true;
+        return normalizeName(`${l.dni || ''} ${l.workerName} ${l.type} ${l.doc || ''} ${l.startDate} ${l.endDate}`).includes(q);
+      });
+
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="8" class="px-4 py-6 text-center text-slate-400">No hay licencias ni vacaciones que mostrar.</td></tr>`;
+        return;
+      }
+      const labelMap = {
+        'LICENCIA_ENFERMEDAD': '<span class="badge bg-purple-100 text-purple-800">Licencia Enfermedad (E)</span>',
+        'VACACIONES': '<span class="badge bg-amber-100 text-amber-800">Vacaciones (VAC)</span>',
+        'OTRA_LICENCIA': '<span class="badge bg-sky-100 text-sky-800">Otra Licencia</span>'
+      };
+      tbody.innerHTML = filtered.map(l => `
+        <tr class="hover:bg-slate-50">
+          <td class="px-3 py-2 font-mono text-slate-600">${l.dni || '—'}</td>
+          <td class="px-3 py-2 font-semibold text-slate-800">${l.workerName}</td>
+          <td class="px-3 py-2">${labelMap[l.type] || l.type}</td>
+          <td class="px-3 py-2 font-mono">${l.startDate}</td>
+          <td class="px-3 py-2 font-mono">${l.endDate}</td>
+          <td class="px-3 py-2 text-slate-600">${l.doc || '—'}</td>
+          <td class="px-3 py-2"><span class="text-[11px] font-semibold ${l.source === 'Manual' ? 'text-sky-700' : 'text-indigo-700'}">${l.source || 'Manual'}</span></td>
+          <td class="px-3 py-2 text-right">
+            <button onclick="removeLicense('${l.id}')" class="text-rose-600 hover:underline font-semibold">Eliminar</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    // ==================== STEP 4: BIOMETRIC ZINCRON PDF PARSER ====================
+    async function handleBiometricPDFsUpload(event) {
+      const files = Array.from(event.target.files);
+      if (!files.length) return;
+
+      for (const file of files) {
+        const arrayBuffer = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+        let allItems = [];
+        for (let p = 1; p <= pdf.numPages; p++) {
+          const page = await pdf.getPage(p);
+          const viewport = page.getViewport({ scale: 1.0 });
+          const content = await page.getTextContent();
+          content.items.forEach(item => {
+            const str = item.str.trim();
+            if (!str) return;
+            const x = item.transform[4];
+            const y = viewport.height - item.transform[5] + (p - 1) * 1000;
+            allItems.push({ str, x, y });
+          });
+        }
+
+        // Sort items visually (top-to-bottom, then left-to-right) so stream order never breaks header extraction
+        const sortedVisual = [...allItems].sort((a, b) => (Math.abs(a.y - b.y) <= 4 ? a.x - b.x : a.y - b.y));
+        const fullText = sortedVisual.map(i => i.str).join(' ');
+
+        const dniMatch = fullText.match(/DNI\s*:?\s*(\d{7,9})/i) || fullText.match(/CODIGO\s*:?\s*(\d{7,9})/i);
+        const dni = dniMatch ? dniMatch[1] : '';
+
+        // Extract NOMBRES either on same line (to the right of NOMBRES) or immediately below it
+        let rawName = '';
+        const nombresLabel = allItems.find(i => i.str.toUpperCase().startsWith('NOMBRES'));
+        if (nombresLabel) {
+          const sameLine = allItems
+            .filter(i => Math.abs(i.y - nombresLabel.y) <= 6 && i.x > nombresLabel.x + 10 && i.x < 710)
+            .sort((a, b) => a.x - b.x)
+            .map(i => i.str.replace(/^:+/, '').trim())
+            .filter(Boolean);
+          if (sameLine.length > 0) {
+            rawName = sameLine.join(' ');
+          } else {
+            const nextLine = allItems
+              .filter(i => i.y > nombresLabel.y + 4 && i.y <= nombresLabel.y + 20 && i.x >= nombresLabel.x - 15 && i.x < 710)
+              .sort((a, b) => a.x - b.x)
+              .map(i => i.str.trim())
+              .filter(Boolean);
+            rawName = nextLine.join(' ');
+          }
+        }
+        if (!rawName) {
+          const nameMatch = fullText.match(/NOMBRES\s*:?\s*([A-ZÁÉÍÓÚÑ\s]+?)(?=DNI\s*:|DIA\s+FECHA|LOCAL\s*:|$)/i);
+          rawName = nameMatch ? nameMatch[1].replace(/\s+/g, ' ').trim() : '';
+        }
+        if (!rawName) {
+          rawName = file.name.replace(/\.pdf$/i, '').replace(/\breporte\b/gi, '').trim();
+        }
+        rawName = rawName.replace(/\s+/g, ' ').trim();
+
+        const periodMatch = fullText.match(/Periodo\s*:?\s*(\d{2}\/\d{2}\/\d{4}\s*AL\s*\d{2}\/\d{2}\/\d{4})/i)
+          || fullText.match(/(\d{2}\/\d{2}\/\d{4}\s*AL\s*\d{2}\/\d{2}\/\d{4})/i);
+        const period = periodMatch ? periodMatch[1] : 'Desconocido';
+
+        // Group items by Y to parse each date row (DD/MM/YYYY)
+        const lines = groupItemsByY(allItems, 4);
+        const punchesByDate = {};
+        const punchesByDay = {};
+
+        lines.forEach(line => {
+          const sorted = line.sort((a, b) => a.x - b.x);
+          const dateItem = sorted.find(i => /^\d{2}\/\d{2}\/\d{4}$/.test(i.str));
+          if (!dateItem) return;
+
+          const [dd, mm, yyyy] = dateItem.str.split('/');
+          const isoDate = `${yyyy}-${mm}-${dd}`;
+          const dayNum = parseInt(dd, 10);
+
+          // Extract all HH:MM times on this row (between X=180 and X=520 to exclude summary durations at right if needed)
+          // Note: In ZINCRON, INGR./SALID. columns are around X=215..420, while H/LAB. H/TRAB. are X >= 450
+          const timeTokens = sorted
+            .filter(i => /^\d{2}:\d{2}$/.test(i.str) && i.x >= 200 && i.x <= 450)
+            .map(i => i.str);
+
+          punchesByDate[isoDate] = timeTokens;
+          punchesByDay[dayNum] = timeTokens;
+        });
+
+        // Replace existing report for same DNI or Name
+        appState.biometricReports = appState.biometricReports.filter(r =>
+          (dni && r.dni !== dni) || (!dni && normalizeName(r.name) !== normalizeName(rawName))
+        );
+
+        appState.biometricReports.push({
+          fileName: file.name,
+          dni,
+          name: rawName,
+          normName: normalizeName(rawName),
+          period,
+          punchesByDate,
+          punchesByDay
+        });
+
+        // Also update DNI in schedule worker if matched
+        const matchedW = findBestWorkerMatch(rawName, appState.schedule.workers, dni);
+        if (matchedW && dni) matchedW.dni = dni;
+      }
+
+      persistLocal();
+      refreshAllUI();
+    }
+
+    function clearBiometricReports() {
+      appState.biometricReports = [];
+      persistLocal();
+      refreshAllUI();
+    }
+
+    function renderBiometricFilesTable() {
+      const tbody = document.getElementById('tbody-biometric-files');
+      if (!appState.biometricReports.length) {
+        tbody.innerHTML = `<tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">Aún no se han cargado reportes individuales de marcaciones.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = appState.biometricReports.map(rep => {
+        const matchedW = findBestWorkerMatch(rep.name, appState.schedule.workers, rep.dni);
+        const daysWithPunches = Object.values(rep.punchesByDate).filter(arr => arr.length > 0).length;
+        return `
+          <tr>
+            <td class="px-3 py-2 text-slate-600">${rep.fileName}</td>
+            <td class="px-3 py-2 font-mono font-bold">${rep.dni || '—'}</td>
+            <td class="px-3 py-2 font-semibold text-slate-800">${rep.name}</td>
+            <td class="px-3 py-2 font-mono text-xs">${rep.period}</td>
+            <td class="px-3 py-2">
+              ${matchedW
+                ? `<span class="badge bg-emerald-100 text-emerald-800">✓ ${matchedW.name}</span>`
+                : `<span class="badge bg-amber-100 text-amber-800">No figura en este horario</span>`}
+            </td>
+            <td class="px-3 py-2 font-semibold text-sky-700">${daysWithPunches} días</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // ==================== STEP 5: CORE AUDIT ENGINE ====================
+    function timeToMinutes(hhmm) {
+      if (!hhmm || !hhmm.includes(':')) return null;
+      const [h, m] = hhmm.split(':').map(Number);
+      return h * 60 + m;
+    }
+
+    function runFullAudit() {
+      const workers = appState.schedule.workers;
+      if (!workers.length) {
+        alert('Primero debes cargar el PDF del horario en el Paso 2.');
+        switchTab(2);
+        return;
+      }
+
+      const year = appState.schedule.year;
+      const month = appState.schedule.month;
+      const daysInMonth = new Date(year, month, 0).getDate();
+      const matchByDayOnly = document.getElementById('match-by-day-only').checked;
+
+      const consolidated = [];
+      const globalCriticalAlerts = [];
+
+      workers.forEach(worker => {
+        const bio = appState.biometricReports.find(b =>
+          (worker.dni && b.dni === worker.dni) || nameSimilarity(b.name, worker.name) >= 0.72
+        );
+
+        // Build effective daily plan starting from base schedule
+        const dailyPlan = {};
+        for (let d = 1; d <= daysInMonth; d++) {
+          const iso = `${year}-${String(month).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+          const baseCode = (worker.days[d] || '').toUpperCase();
+          dailyPlan[d] = {
+            day: d,
+            iso,
+            baseShift: baseCode,
+            effectiveShift: baseCode,
+            modInfo: null,       // { tipo, expediente, canceledShift, note }
+            licenseInfo: null    // { type, doc }
+          };
+        }
+
+        // Apply Global Changes & Reprogramaciones for this worker
+        appState.globalChanges.forEach(chg => {
+          if (chg.improcedente) return;
+          const isTrab1 = nameSimilarity(chg.trab1, worker.name) >= 0.72;
+          const isTrab2 = chg.trab2 && nameSimilarity(chg.trab2, worker.name) >= 0.72;
+          if (!isTrab1 && !isTrab2) return;
+
+          if (chg.tipo === 'REPROGRAMACION' && isTrab1) {
+            // Cancel original date if in this month
+            const dOrig = extractDayIfSameMonth(chg.fecha1, year, month, matchByDayOnly);
+            if (dOrig && dailyPlan[dOrig]) {
+              dailyPlan[dOrig].modInfo = {
+                tipo: 'REPROG_ORIGEN',
+                expediente: chg.expediente,
+                canceledShift: dailyPlan[dOrig].effectiveShift,
+                note: `Reprogramado al ${chg.fecha2} (Exp. ${chg.expediente})`
+              };
+              dailyPlan[dOrig].effectiveShift = 'L';
+            }
+            // Activate new date if in this month
+            const dNew = extractDayIfSameMonth(chg.fecha2, year, month, matchByDayOnly);
+            if (dNew && dailyPlan[dNew]) {
+              const targetShift = chg.shift2 || chg.shift1 || dailyPlan[dNew].baseShift;
+              dailyPlan[dNew].effectiveShift = targetShift;
+              dailyPlan[dNew].modInfo = {
+                tipo: 'REPROG_DESTINO',
+                expediente: chg.expediente,
+                canceledShift: dailyPlan[dNew].baseShift,
+                note: `Turno Reprogramado desde ${chg.fecha1} (Exp. ${chg.expediente})`
+              };
+            }
+          } else if (chg.tipo === 'CAMBIO') {
+            const d1 = extractDayIfSameMonth(chg.fecha1, year, month, matchByDayOnly);
+            const d2 = extractDayIfSameMonth(chg.fecha2, year, month, matchByDayOnly);
+            if (isTrab1) {
+              if (d1 && dailyPlan[d1]) {
+                dailyPlan[d1].modInfo = {
+                  tipo: 'CAMBIO_CEDIDO',
+                  expediente: chg.expediente,
+                  canceledShift: dailyPlan[d1].effectiveShift,
+                  note: `Cambio de turno cedido a ${chg.trab2} (Exp. ${chg.expediente})`
+                };
+                dailyPlan[d1].effectiveShift = 'L';
+              }
+              if (d2 && dailyPlan[d2]) {
+                dailyPlan[d2].effectiveShift = chg.shift2 || chg.shift1 || dailyPlan[d2].baseShift;
+                dailyPlan[d2].modInfo = {
+                  tipo: 'CAMBIO_ASUMIDO',
+                  expediente: chg.expediente,
+                  canceledShift: dailyPlan[d2].baseShift,
+                  note: `Devolución cambio de turno con ${chg.trab2} (Exp. ${chg.expediente})`
+                };
+              }
+            } else if (isTrab2) {
+              if (d2 && dailyPlan[d2]) {
+                dailyPlan[d2].modInfo = {
+                  tipo: 'CAMBIO_CEDIDO',
+                  expediente: chg.expediente,
+                  canceledShift: dailyPlan[d2].effectiveShift,
+                  note: `Cambio de turno cedido a ${chg.trab1} (Exp. ${chg.expediente})`
+                };
+                dailyPlan[d2].effectiveShift = 'L';
+              }
+              if (d1 && dailyPlan[d1]) {
+                dailyPlan[d1].effectiveShift = chg.shift1 || chg.shift2 || dailyPlan[d1].baseShift;
+                dailyPlan[d1].modInfo = {
+                  tipo: 'CAMBIO_ASUMIDO',
+                  expediente: chg.expediente,
+                  canceledShift: dailyPlan[d1].baseShift,
+                  note: `Asume cambio de turno de ${chg.trab1} (Exp. ${chg.expediente})`
+                };
+              }
+            }
+          }
+        });
+
+        // Apply Database & Manual Licenses / Vacations (Pre-Review)
+        appState.licenses.forEach(lic => {
+          const dniMatch = worker.dni && lic.dni && worker.dni === lic.dni;
+          const idMatch = lic.workerId && lic.workerId === worker.id;
+          const nameMatch = nameSimilarity(lic.workerName, worker.name) >= 0.72;
+          if (!dniMatch && !idMatch && !nameMatch) return;
+          for (let d = 1; d <= daysInMonth; d++) {
+            const iso = dailyPlan[d].iso;
+            if (iso >= lic.startDate && iso <= lic.endDate) {
+              dailyPlan[d].licenseInfo = { type: lic.type, doc: lic.doc };
+            }
+          }
+        });
+
+        // Evaluate Day by Day against Biometric Punches
+        let scheduledCount = 0;
+        let punctualCount = 0;
+        let tardinessMinutes = 0;
+        let tardinessDays = 0;
+        let absenceByTardiness = 0;
+        let omissionsCount = 0;
+        let unjustifiedAbsences = 0;
+        let licVacDays = 0;
+        let workerAlerts = 0;
+        const dailyDetails = [];
+
+        const getPunchesForDay = (dNum) => {
+          if (!bio) return [];
+          if (matchByDayOnly) return bio.punchesByDay[dNum] || [];
+          const iso = `${year}-${String(month).padStart(2, '0')}-${String(dNum).padStart(2, '0')}`;
+          return bio.punchesByDate[iso] || [];
+        };
+
+        for (let d = 1; d <= daysInMonth; d++) {
+          const plan = dailyPlan[d];
+          const punchesToday = getPunchesForDay(d);
+          const punchesTomorrow = d < daysInMonth ? getPunchesForDay(d + 1) : [];
+
+          let expectedWindow = '—';
+          let entryReal = '—';
+          let exitReal = '—';
+          let dayTardiness = 0;
+          let status = 'SIN PROGRAMACIÓN';
+          let statusBadge = 'bg-slate-100 text-slate-500';
+          let obsList = [];
+
+          if (plan.modInfo) obsList.push(plan.modInfo.note);
+
+          // 1. Check if Manual License / Vacation or Horario VAC / ON applies
+          const isVacInGrid = plan.effectiveShift === 'VAC' || plan.effectiveShift === 'ON';
+          if (plan.licenseInfo || isVacInGrid) {
+            licVacDays++;
+            const licLabel = plan.licenseInfo
+              ? (plan.licenseInfo.type === 'LICENCIA_ENFERMEDAD' ? 'LICENCIA ENFERMEDAD (E)' : plan.licenseInfo.type === 'VACACIONES' ? 'VACACIONES' : 'OTRA LICENCIA')
+              : (plan.effectiveShift === 'VAC' ? 'VACACIONES (HORARIO)' : 'ONOMÁSTICO');
+
+            if (plan.licenseInfo && plan.licenseInfo.doc) obsList.push(`Doc: ${plan.licenseInfo.doc}`);
+
+            // PROHIBITED WORK CHECK: Did worker punch during License or Vacation?
+            if (punchesToday.length > 0) {
+              workerAlerts++;
+              status = '🚨 ALERTA: LABORÓ EN LICENCIA/VAC.';
+              statusBadge = 'bg-red-600 text-white font-bold';
+              entryReal = punchesToday[0] || '—';
+              exitReal = punchesToday[1] || '—';
+              const alertMsg = `${worker.name} registró marcación (${punchesToday.join(', ')}) el día ${plan.iso} teniendo ${licLabel} vigente.`;
+              obsList.push('PROHIBIDO: Asistió con licencia/vacaciones.');
+              globalCriticalAlerts.push(alertMsg);
+            } else {
+              status = licLabel;
+              statusBadge = 'bg-purple-100 text-purple-800';
+            }
+
+            dailyDetails.push({
+              day: d, iso: plan.iso, baseShift: plan.baseShift || '—',
+              effectiveShift: licLabel, expectedWindow, entryReal, exitReal,
+              dayTardiness: 0, status, statusBadge, obs: obsList.join(' | ')
+            });
+            continue;
+          }
+
+          // 2. Check if Day Off ('L') or Unscheduled (using worker's Sub-Area Shift Dictionary!)
+          const workerDict = getShiftDictForArea(worker.area);
+          const shiftCfg = workerDict[plan.effectiveShift];
+          if (!plan.effectiveShift || plan.effectiveShift === 'L' || !shiftCfg || !shiftCfg.evaluate) {
+            // Check if worker breached a Cambio/Reprogramación by working on the canceled original shift
+            if (plan.modInfo && (plan.modInfo.tipo === 'REPROG_ORIGEN' || plan.modInfo.tipo === 'CAMBIO_CEDIDO') && punchesToday.length > 0) {
+              workerAlerts++;
+              status = '⚠️ MARCÓ EN TURNO CANCELADO';
+              statusBadge = 'bg-amber-200 text-amber-900 font-bold';
+              entryReal = punchesToday[0] || '—';
+              exitReal = punchesToday[1] || '—';
+              obsList.push(`Marcó en turno original (${plan.modInfo.canceledShift}) que ya había sido cambiado/reprogramado.`);
+              globalCriticalAlerts.push(`${worker.name} marcó el ${plan.iso} (${punchesToday.join(', ')}) en su turno original ${plan.modInfo.canceledShift} ya reprogramado/cambiado (Exp. ${plan.modInfo.expediente}).`);
+            } else if (punchesToday.length > 0) {
+              status = 'IGNORADO (DÍA LIBRE / NO PROG.)';
+              statusBadge = 'bg-slate-100 text-slate-500';
+              entryReal = punchesToday.join(', ');
+              obsList.push('Laboró sin programación (ignorado según regla).');
+            }
+            dailyDetails.push({
+              day: d, iso: plan.iso, baseShift: plan.baseShift || '—',
+              effectiveShift: plan.effectiveShift || '—', expectedWindow, entryReal, exitReal,
+              dayTardiness: 0, status, statusBadge, obs: obsList.join(' | ')
+            });
+            continue;
+          }
+
+          // 3. Evaluate Scheduled Working Shift
+          scheduledCount++;
+          expectedWindow = `${shiftCfg.start} - ${shiftCfg.end}${shiftCfg.overnight ? ' (+1d)' : ''}`;
+          const schedStartMin = timeToMinutes(shiftCfg.start);
+
+          if (!bio) {
+            status = 'SIN REPORTE BIOMÉTRICO';
+            statusBadge = 'bg-slate-200 text-slate-700';
+            obsList.push('No se cargó PDF de marcaciones de este trabajador.');
+            dailyDetails.push({
+              day: d, iso: plan.iso, baseShift: plan.baseShift,
+              effectiveShift: plan.effectiveShift, expectedWindow, entryReal, exitReal,
+              dayTardiness: 0, status, statusBadge, obs: obsList.join(' | ')
+            });
+            continue;
+          }
+
+          let foundEntry = null;
+          let foundExit = null;
+
+          if (shiftCfg.overnight) {
+            // Nocturnal shift (e.g., 18:30 -> 06:30 next day):
+            // Entry: evening punch on day D (>= 15:00)
+            const eveningPunches = punchesToday.filter(t => timeToMinutes(t) >= 15 * 60);
+            if (eveningPunches.length > 0) foundEntry = eveningPunches[0];
+
+            // Exit: morning punch on day D+1 (<= 11:00) — even if ZINCRON placed it in INGR. column!
+            const morningNextPunches = punchesTomorrow.filter(t => timeToMinutes(t) <= 11 * 60);
+            if (morningNextPunches.length > 0) foundExit = morningNextPunches[0];
+          } else {
+            // Diurnal shift (e.g., M, T, M/T, GDO, GDDF):
+            if (punchesToday.length === 1) {
+              const pMin = timeToMinutes(punchesToday[0]);
+              const schedEndMin = timeToMinutes(shiftCfg.end);
+              // Determine whether the single punch is closer to entry or exit
+              if (Math.abs(pMin - schedStartMin) <= Math.abs(pMin - schedEndMin)) {
+                foundEntry = punchesToday[0];
+              } else {
+                foundExit = punchesToday[0];
+              }
+            } else if (punchesToday.length >= 2) {
+              foundEntry = punchesToday[0];
+              foundExit = punchesToday[punchesToday.length - 1];
+            }
+          }
+
+          entryReal = foundEntry || 'OMITIDO';
+          exitReal = foundExit || 'OMITIDO';
+
+          // Case A: Neither entry nor exit -> Unjustified Absence
+          if (!foundEntry && !foundExit) {
+            unjustifiedAbsences++;
+            status = 'FALTA INJUSTIFICADA';
+            statusBadge = 'bg-rose-100 text-rose-800 font-bold';
+            if (plan.modInfo) {
+              workerAlerts++;
+              obsList.push(`INCUMPLIÓ ${plan.modInfo.tipo === 'REPROG_DESTINO' ? 'REPROGRAMACIÓN' : 'CAMBIO DE TURNO'} (Exp. ${plan.modInfo.expediente}).`);
+              globalCriticalAlerts.push(`${worker.name} incumplió su ${plan.modInfo.tipo === 'REPROG_DESTINO' ? 'reprogramación' : 'cambio de turno'} el ${plan.iso} (Exp. ${plan.modInfo.expediente}).`);
+            }
+          } else {
+            // Evaluate Entry Tardiness (if entry exists)
+            let isFaltaPorTardanza = false;
+            if (foundEntry) {
+              const entryMin = timeToMinutes(foundEntry);
+              const diff = entryMin - schedStartMin;
+              if (diff <= 5) {
+                dayTardiness = 0;
+              } else if (diff <= 30) {
+                dayTardiness = diff; // Count from minute 0!
+                tardinessMinutes += diff;
+                tardinessDays++;
+              } else {
+                dayTardiness = diff;
+                isFaltaPorTardanza = true;
+                absenceByTardiness++;
+              }
+            }
+
+            // Evaluate Omission (only 1 of 2 punches present)
+            const hasOmission = (!foundEntry || !foundExit);
+            if (hasOmission) {
+              omissionsCount++;
+              obsList.push(!foundEntry ? 'Omitió marcación de ENTRADA.' : 'Omitió marcación de SALIDA.');
+            }
+
+            if (isFaltaPorTardanza) {
+              status = `FALTA POR TARDANZA (${dayTardiness} min)`;
+              statusBadge = 'bg-rose-100 text-rose-800 font-bold';
+              if (plan.modInfo) {
+                workerAlerts++;
+                obsList.push(`Llegó ≥31 min tarde en turno modificado (Exp. ${plan.modInfo.expediente}).`);
+              }
+            } else if (hasOmission && dayTardiness > 0) {
+              status = `TARDANZA (${dayTardiness}m) + OMISIÓN`;
+              statusBadge = 'bg-orange-100 text-orange-800 font-bold';
+            } else if (hasOmission) {
+              status = 'OMISIÓN DE MARCACIÓN';
+              statusBadge = 'bg-orange-100 text-orange-800 font-semibold';
+            } else if (dayTardiness > 0) {
+              status = `TARDANZA (${dayTardiness} min)`;
+              statusBadge = 'bg-amber-100 text-amber-800 font-semibold';
+            } else {
+              punctualCount++;
+              status = 'ASISTENCIA PUNTUAL';
+              statusBadge = 'bg-emerald-100 text-emerald-800';
+            }
+          }
+
+          dailyDetails.push({
+            day: d, iso: plan.iso, baseShift: plan.baseShift,
+            effectiveShift: plan.effectiveShift, expectedWindow, entryReal, exitReal,
+            dayTardiness, status, statusBadge, obs: obsList.join(' | ')
+          });
+        }
+
+        const absenceByOmissions = Math.floor(omissionsCount / 3);
+        const totalAbsences = unjustifiedAbsences + absenceByTardiness + absenceByOmissions;
+
+        consolidated.push({
+          workerId: worker.id,
+          dni: worker.dni || (bio ? bio.dni : '—'),
+          name: worker.name,
+          hasBio: !!bio,
+          scheduledCount,
+          punctualCount,
+          tardinessMinutes,
+          tardinessDays,
+          absenceByTardiness,
+          omissionsCount,
+          absenceByOmissions,
+          unjustifiedAbsences,
+          licVacDays,
+          totalAbsences,
+          workerAlerts,
+          dailyDetails
+        });
+      });
+
+      appState.auditResults = {
+        service: appState.schedule.service,
+        month: appState.schedule.month,
+        year: appState.schedule.year,
+        generatedAt: new Date().toLocaleString('es-PE'),
+        consolidated,
+        globalCriticalAlerts
+      };
+
+      persistLocal();
+      renderAuditResults();
+      switchTab(5);
+    }
+
+    function renderAuditResults() {
+      const res = appState.auditResults;
+      if (!res) return;
+
+      document.getElementById('audit-report-title').textContent = `Auditoría de Asistencia — ${res.service} (${String(res.month).padStart(2, '0')}/${res.year})`;
+
+      let sumTurnos = 0, sumPuntual = 0, sumTardMin = 0, sumOmis = 0, sumFaltaOmis = 0, sumFaltas = 0, sumAlertas = 0;
+      res.consolidated.forEach(r => {
+        sumTurnos += r.scheduledCount;
+        sumPuntual += r.punctualCount;
+        sumTardMin += r.tardinessMinutes;
+        sumOmis += r.omissionsCount;
+        sumFaltaOmis += r.absenceByOmissions;
+        sumFaltas += r.totalAbsences;
+        sumAlertas += r.workerAlerts;
+      });
+
+      document.getElementById('res-kpi-turnos').textContent = sumTurnos;
+      document.getElementById('res-kpi-puntual').textContent = sumPuntual;
+      document.getElementById('res-kpi-tardanza').textContent = `${sumTardMin}m`;
+      document.getElementById('res-kpi-omisiones').textContent = `${sumOmis} (${sumFaltaOmis})`;
+      document.getElementById('res-kpi-faltas').textContent = sumFaltas;
+      document.getElementById('res-kpi-alertas').textContent = sumAlertas;
+
+      const alertsBox = document.getElementById('critical-alerts-box');
+      const alertsList = document.getElementById('critical-alerts-list');
+      if (res.globalCriticalAlerts && res.globalCriticalAlerts.length > 0) {
+        alertsBox.classList.remove('hidden');
+        alertsList.innerHTML = res.globalCriticalAlerts.map(a => `<li>${a}</li>`).join('');
+      } else {
+        alertsBox.classList.add('hidden');
+      }
+
+      const tbody = document.getElementById('tbody-consolidated-results');
+      tbody.innerHTML = res.consolidated.map((r, idx) => `
+        <tr class="${r.workerAlerts > 0 ? 'bg-red-50/70' : 'hover:bg-slate-50'}">
+          <td class="px-3 py-2 font-mono text-slate-600">${r.dni}</td>
+          <td class="px-3 py-2 font-semibold text-slate-800">
+            ${r.name}
+            ${!r.hasBio ? '<span class="ml-1 badge bg-slate-200 text-slate-600">Sin PDF Biom.</span>' : ''}
+          </td>
+          <td class="px-3 py-2 text-center font-semibold">${r.scheduledCount}</td>
+          <td class="px-3 py-2 text-center text-emerald-700 font-semibold">${r.punctualCount}</td>
+          <td class="px-3 py-2 text-center text-amber-700 font-semibold">${r.tardinessMinutes}m (${r.tardinessDays}d)</td>
+          <td class="px-3 py-2 text-center text-rose-700 font-semibold">${r.absenceByTardiness}</td>
+          <td class="px-3 py-2 text-center text-orange-700 font-semibold">${r.omissionsCount}</td>
+          <td class="px-3 py-2 text-center text-orange-800 font-bold">${r.absenceByOmissions}</td>
+          <td class="px-3 py-2 text-center text-rose-700 font-semibold">${r.unjustifiedAbsences}</td>
+          <td class="px-3 py-2 text-center text-purple-700 font-semibold">${r.licVacDays}</td>
+          <td class="px-3 py-2 text-center">
+            <span class="badge ${r.totalAbsences > 0 ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-600'}">${r.totalAbsences}</span>
+          </td>
+          <td class="px-3 py-2 text-center">
+            ${r.workerAlerts > 0 ? `<span class="badge bg-red-600 text-white">🚨 ${r.workerAlerts}</span>` : '—'}
+          </td>
+          <td class="px-3 py-2 text-right no-print">
+            <button onclick="openIndividualDetail(${idx})" class="bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 px-2.5 py-1 rounded font-semibold">
+              Ver Ficha
+            </button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function getFilteredIndividualDays() {
+      const workerRes = appState.selectedWorkerDetail;
+      if (!workerRes) return [];
+      const mode = (document.getElementById('ind-filter-select') || {}).value || 'ALL';
+      return workerRes.dailyDetails.filter(d => {
+        if (mode === 'ALL') return true;
+        if (mode === 'FALTAS') {
+          return d.status.includes('FALTA') || d.status.includes('ALERTA');
+        }
+        if (mode === 'FALTAS_OMISIONES') {
+          return d.status.includes('FALTA') || d.status.includes('OMISIÓN') || d.status.includes('ALERTA');
+        }
+        if (mode === 'INCIDENCIAS') {
+          return d.status.includes('FALTA') || d.status.includes('OMISIÓN') || d.status.includes('TARDANZA') || d.status.includes('ALERTA') || d.status.includes('CANCELADO');
+        }
+        if (mode === 'LABORADOS') {
+          return d.effectiveShift && d.effectiveShift !== 'L' && d.effectiveShift !== '—';
+        }
+        return true;
+      });
+    }
+
+    function renderIndividualDetailRows() {
+      const workerRes = appState.selectedWorkerDetail;
+      if (!workerRes) return;
+      const rows = getFilteredIndividualDays();
+      const tbody = document.getElementById('tbody-individual-days');
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="9" class="px-4 py-6 text-center text-slate-400 font-medium">No hay registros que coincidan con este filtro para ${workerRes.name}.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = rows.map(d => `
+        <tr class="${d.status.includes('ALERTA') ? 'bg-red-50' : d.status.includes('FALTA') ? 'bg-rose-50/60' : d.status.includes('OMISIÓN') ? 'bg-orange-50/40' : ''}">
+          <td class="px-2.5 py-1.5 font-mono font-semibold text-slate-700">${d.iso}</td>
+          <td class="px-2.5 py-1.5 font-mono">${d.baseShift}</td>
+          <td class="px-2.5 py-1.5 font-mono font-bold text-sky-800">${d.effectiveShift}</td>
+          <td class="px-2.5 py-1.5 font-mono text-slate-500">${d.expectedWindow}</td>
+          <td class="px-2.5 py-1.5 font-mono ${d.entryReal === 'OMITIDO' ? 'text-orange-600 font-bold' : ''}">${d.entryReal}</td>
+          <td class="px-2.5 py-1.5 font-mono ${d.exitReal === 'OMITIDO' ? 'text-orange-600 font-bold' : ''}">${d.exitReal}</td>
+          <td class="px-2.5 py-1.5 text-center font-semibold ${d.dayTardiness > 0 ? 'text-amber-700' : 'text-slate-400'}">${d.dayTardiness}</td>
+          <td class="px-2.5 py-1.5"><span class="badge ${d.statusBadge}">${d.status}</span></td>
+          <td class="px-2.5 py-1.5 text-slate-600">${d.obs || '—'}</td>
+        </tr>
+      `).join('');
+    }
+
+    function openIndividualDetail(idx) {
+      const workerRes = appState.auditResults.consolidated[idx];
+      if (!workerRes) return;
+      appState.selectedWorkerDetail = workerRes;
+
+      document.getElementById('ind-worker-name').textContent = workerRes.name;
+      document.getElementById('ind-worker-meta').textContent = `DNI: ${workerRes.dni} | Servicio: ${appState.auditResults.service} | Turnos Eval.: ${workerRes.scheduledCount} | Tardanza: ${workerRes.tardinessMinutes} min | Omisiones: ${workerRes.omissionsCount} (${workerRes.absenceByOmissions} falta) | Total Faltas: ${workerRes.totalAbsences}`;
+
+      renderIndividualDetailRows();
+
+      const card = document.getElementById('individual-detail-card');
+      card.classList.remove('hidden');
+      card.scrollIntoView({ behavior: 'smooth' });
+    }
+
+    // ==================== EXCEL EXPORT (CONSOLIDATED + INDIVIDUAL) ====================
+    function exportAuditToExcel() {
+      const res = appState.auditResults;
+      if (!res) return;
+      const wb = XLSX.utils.book_new();
+
+      // Sheet 1: Resumen Consolidado
+      const summaryRows = res.consolidated.map(r => ({
+        'DNI': r.dni,
+        'Apellidos y Nombres': r.name,
+        'Turnos Programados': r.scheduledCount,
+        'Asistencias Puntuales': r.punctualCount,
+        'Días con Tardanza': r.tardinessDays,
+        'Minutos Tardanza Total': r.tardinessMinutes,
+        'Faltas por Tardanza (>=31m)': r.absenceByTardiness,
+        'Omisiones Marcación': r.omissionsCount,
+        'Faltas por Omisión (c/3)': r.absenceByOmissions,
+        'Faltas Injustificadas': r.unjustifiedAbsences,
+        'Días Licencia / Vacaciones': r.licVacDays,
+        'TOTAL FALTAS': r.totalAbsences,
+        'Alertas Críticas': r.workerAlerts
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'Resumen Consolidado');
+
+      // Sheet 2: Detalle Diario Todos
+      const allDaysRows = [];
+      res.consolidated.forEach(r => {
+        r.dailyDetails.forEach(d => {
+          allDaysRows.push({
+            'DNI': r.dni,
+            'Trabajador': r.name,
+            'Fecha': d.iso,
+            'Turno Base': d.baseShift,
+            'Turno Efectivo': d.effectiveShift,
+            'Horario Esperado': d.expectedWindow,
+            'Entrada Real': d.entryReal,
+            'Salida Real': d.exitReal,
+            'Tardanza (Min)': d.dayTardiness,
+            'Estado Auditoría': d.status,
+            'Observaciones / Expediente': d.obs
+          });
+        });
+      });
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(allDaysRows), 'Detalle Diario');
+
+      // Sheet 3: Alertas Críticas
+      const alertRows = res.globalCriticalAlerts.map((a, i) => ({ 'N°': i + 1, 'Detalle de Alerta Crítica': a }));
+      if (alertRows.length) {
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(alertRows), 'Alertas Críticas');
+      }
+
+      XLSX.writeFile(wb, `Auditoria_Asistencia_${res.service.replace(/\s+/g, '_')}_${res.month}_${res.year}.xlsx`);
+    }
+
+    function exportSingleWorkerExcel() {
+      const r = appState.selectedWorkerDetail;
+      if (!r) return;
+      const filteredDays = getFilteredIndividualDays();
+      const filterSel = document.getElementById('ind-filter-select');
+      const filterTag = filterSel ? filterSel.value : 'ALL';
+
+      const wb = XLSX.utils.book_new();
+      const rows = filteredDays.map(d => ({
+        'DNI': r.dni,
+        'Trabajador': r.name,
+        'Fecha': d.iso,
+        'Turno Base': d.baseShift,
+        'Turno Efectivo': d.effectiveShift,
+        'Horario Esperado': d.expectedWindow,
+        'Entrada Real': d.entryReal,
+        'Salida Real': d.exitReal,
+        'Tardanza (Min)': d.dayTardiness,
+        'Estado Auditoría': d.status,
+        'Observaciones / Expediente': d.obs
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Ficha Individual');
+      XLSX.writeFile(wb, `Ficha_${filterTag}_${r.name.replace(/\s+/g, '_')}.xlsx`);
+    }
+
+    async function exportSingleWorkerJPG() {
+      const r = appState.selectedWorkerDetail;
+      if (!r) return;
+      if (typeof html2canvas === 'undefined') {
+        alert('La librería de captura de imagen aún está cargando. Intenta nuevamente en un segundo.');
+        return;
+      }
+
+      const exportArea = document.getElementById('individual-export-area');
+      const banner = document.getElementById('ind-export-banner');
+      const filterSel = document.getElementById('ind-filter-select');
+      const filterLabel = filterSel ? filterSel.options[filterSel.selectedIndex].text : 'Todos los días';
+      const filterTag = filterSel ? filterSel.value : 'ALL';
+
+      document.getElementById('ind-export-title').textContent = `${r.name} (DNI: ${r.dni})`;
+      document.getElementById('ind-export-sub').textContent = `Servicio: ${appState.auditResults.service} | Turnos Eval.: ${r.scheduledCount} | Tardanza: ${r.tardinessMinutes}m | Omisiones: ${r.omissionsCount} (${r.absenceByOmissions} falta) | Total Faltas: ${r.totalAbsences}`;
+      document.getElementById('ind-export-filter-badge').textContent = filterLabel;
+      banner.classList.remove('hidden');
+
+      try {
+        const canvas = await html2canvas(exportArea, {
+          scale: 2,
+          backgroundColor: '#ffffff',
+          useCORS: true,
+          windowWidth: Math.max(exportArea.scrollWidth + 40, 1100)
+        });
+        const link = document.createElement('a');
+        link.download = `Ficha_${filterTag}_${r.name.replace(/\s+/g, '_')}.jpg`;
+        link.href = canvas.toDataURL('image/jpeg', 0.95);
+        link.click();
+      } catch (err) {
+        alert('Error al generar la imagen JPG: ' + err.message);
+      } finally {
+        banner.classList.add('hidden');
+      }
+    }
+
+    function extractDayIfSameMonth(isoStr, targetYear, targetMonth, matchByDayOnly) {
+      if (!isoStr || !isoStr.includes('-')) return null;
+      const [y, m, d] = isoStr.split('-').map(Number);
+      if (matchByDayOnly) return d;
+      if (y === targetYear && m === targetMonth) return d;
+      return null;
+    }
+
+    // ==================== GOOGLE DRIVE & JSON BACKUP ====================
+    function openDriveConfigModal() {
+      document.getElementById('driveModal').classList.remove('hidden');
+      document.getElementById('driveModal').classList.add('flex');
+    }
+    function closeDriveConfigModal() {
+      document.getElementById('driveModal').classList.add('hidden');
+      document.getElementById('driveModal').classList.remove('flex');
+    }
+
+    function connectGoogleDrive() {
+      const clientId = document.getElementById('google-client-id').value.trim();
+      if (!clientId) {
+        alert('Ingresa tu Google OAuth Client ID primero.');
+        return;
+      }
+      localStorage.setItem('hrdc_google_client_id', clientId);
+      tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: 'https://www.googleapis.com/auth/drive.file',
+        callback: (resp) => {
+          if (resp.error) {
+            alert('Error conectando con Google Drive: ' + resp.error);
+            return;
+          }
+          googleAccessToken = resp.access_token;
+          document.getElementById('driveDot').className = 'w-2 h-2 rounded-full bg-emerald-400';
+          document.getElementById('driveStatusText').textContent = 'Google Drive Conectado';
+          alert('¡Conectado a Google Drive! Ya puedes guardar y restaurar respaldos.');
+        }
+      });
+      tokenClient.requestAccessToken();
+    }
+
+    async function saveStateToDrive() {
+      if (!googleAccessToken) {
+        openDriveConfigModal();
+        return;
+      }
+      const fileName = 'Auditor_Asistencia_HRDC_Respaldo.json';
+      const fileContent = JSON.stringify(appState);
+
+      try {
+        // Search existing backup file
+        const searchRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=name='${fileName}' and trashed=false&fields=files(id,name)`, {
+          headers: { Authorization: `Bearer ${googleAccessToken}` }
+        });
+        const searchData = await searchRes.json();
+        const existingId = searchData.files && searchData.files.length ? searchData.files[0].id : null;
+
+        const metadata = { name: fileName, mimeType: 'application/json' };
+        const boundary = '-------314159265358979323846';
+        const body =
+          `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
+          `--${boundary}\r\nContent-Type: application/json\r\n\r\n${fileContent}\r\n--${boundary}--`;
+
+        const url = existingId
+          ? `https://www.googleapis.com/upload/drive/v3/files/${existingId}?uploadType=multipart`
+          : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart';
+
+        const uploadRes = await fetch(url, {
+          method: existingId ? 'PATCH' : 'POST',
+          headers: {
+            Authorization: `Bearer ${googleAccessToken}`,
+            'Content-Type': `multipart/related; boundary=${boundary}`
+          },
+          body
+        });
+
+        if (uploadRes.ok) {
+          document.getElementById('driveStatusText').textContent = `Respaldado en Drive (${new Date().toLocaleTimeString()})`;
+          alert('✅ Respaldo guardado correctamente en tu Google Drive.');
+        } else {
+          alert('No se pudo guardar en Google Drive. Verifica tu sesión.');
+        }
+      } catch (err) {
+        alert('Error de red al guardar en Google Drive: ' + err.message);
+      }
+    }
+
+    async function loadStateFromDrive() {
+      if (!googleAccessToken) {
+        openDriveConfigModal();
+        return;
+      }
+      const fileName = 'Auditor_Asistencia_HRDC_Respaldo.json';
+      try {
+        const searchRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=name='${fileName}' and trashed=false&fields=files(id,name)`, {
+          headers: { Authorization: `Bearer ${googleAccessToken}` }
+        });
+        const searchData = await searchRes.json();
+        if (!searchData.files || !searchData.files.length) {
+          alert('No se encontró ningún respaldo previo en tu Google Drive.');
+          return;
+        }
+        const fileId = searchData.files[0].id;
+        const fileRes = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`, {
+          headers: { Authorization: `Bearer ${googleAccessToken}` }
+        });
+        const loadedState = await fileRes.json();
+        appState = { ...appState, ...loadedState };
+        persistLocal();
+        refreshAllUI();
+        closeDriveConfigModal();
+        alert('✅ Respaldo restaurado desde Google Drive.');
+      } catch (err) {
+        alert('Error al restaurar desde Drive: ' + err.message);
+      }
+    }
+
+    function exportBackupJSON() {
+      const blob = new Blob([JSON.stringify(appState, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Respaldo_Auditoria_HRDC_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function importBackupJSON(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          appState = { ...appState, ...parsed };
+          persistLocal();
+          refreshAllUI();
+          alert('✅ Respaldo local restaurado correctamente.');
+        } catch (err) {
+          alert('El archivo JSON no es válido.');
+        }
+      };
+      reader.readAsText(file);
+    }
+  </script>
+</body>
+</html>
